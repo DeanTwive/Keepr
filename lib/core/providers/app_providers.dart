@@ -1,0 +1,109 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../database/app_database.dart';
+import '../models/budget_cycle.dart';
+import '../models/currency_info.dart';
+import '../utils/cycle_calculator.dart';
+
+/// Authoritative on-device Drift database provider.
+final databaseProvider = Provider<AppDatabase>((ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+});
+
+/// Reactive stream of the local user profile.
+final profileStreamProvider = StreamProvider<UserProfile?>((ref) {
+  return ref.watch(databaseProvider).watchProfile();
+});
+
+/// Active currency resolved from the local user profile.
+final currencyProvider = Provider<CurrencyInfo>((ref) {
+  final code = ref.watch(profileStreamProvider).value?.currencyCode ?? 'PHP';
+  return CurrencyCatalog.byCode(code);
+});
+
+/// Discreet "Hide Balances" toggle resolved from local profile.
+final hideBalancesProvider = Provider<bool>((ref) {
+  return ref.watch(profileStreamProvider).value?.hideBalances ?? false;
+});
+
+/// Active (non-archived) categories stream.
+final activeCategoriesProvider = StreamProvider<List<Category>>((ref) {
+  return ref.watch(databaseProvider).watchActiveCategories();
+});
+
+/// All categories stream (including archived for historical reporting).
+final allCategoriesProvider = StreamProvider<List<Category>>((ref) {
+  return ref.watch(databaseProvider).watchAllCategories();
+});
+
+/// Local Keep Jars stream.
+final jarsStreamProvider = StreamProvider<List<KeepJar>>((ref) {
+  return ref.watch(databaseProvider).watchJars();
+});
+
+/// Theme mode controller (System / Light / Dark).
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.system;
+
+  void setThemeMode(ThemeMode mode) => state = mode;
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+  ThemeModeNotifier.new,
+);
+
+/// Currently active cycle override on the Home Dashboard.
+///
+/// Defaults to the user's preferred cycle from their local profile until
+/// explicitly toggled by the user.
+class SelectedCycleNotifier extends Notifier<BudgetCycle?> {
+  @override
+  BudgetCycle? build() => null;
+
+  void select(BudgetCycle cycle) => state = cycle;
+  void resetToProfileDefault() => state = null;
+}
+
+final selectedCycleOverrideProvider =
+    NotifierProvider<SelectedCycleNotifier, BudgetCycle?>(
+  SelectedCycleNotifier.new,
+);
+
+final activeCycleProvider = Provider<BudgetCycle>((ref) {
+  final override = ref.watch(selectedCycleOverrideProvider);
+  if (override != null) return override;
+  final raw = ref.watch(profileStreamProvider).value?.defaultCycle;
+  return BudgetCycle.fromStorageKey(raw);
+});
+
+/// Current calendar period for the active Home cycle.
+final activeCyclePeriodProvider = Provider<CyclePeriod>((ref) {
+  final cycle = ref.watch(activeCycleProvider);
+  final profile = ref.watch(profileStreamProvider).value;
+  return CycleCalculator.currentPeriod(
+    cycle: cycle,
+    now: DateTime.now(),
+    weekStartDay: profile?.weekStartDay ?? DateTime.monday,
+    paydayDayOfMonth: profile?.paydayDayOfMonth ?? 1,
+  );
+});
+
+/// Reactive transactions stream for the active cycle period.
+final cycleTransactionsProvider =
+    StreamProvider<List<TransactionWithCategory>>((ref) {
+  final period = ref.watch(activeCyclePeriodProvider);
+  return ref.watch(databaseProvider).watchTransactionsInRange(
+        start: period.start,
+        endExclusive: period.endExclusive,
+      );
+});
+
+/// Recent transactions stream (across all dates) for Home & History.
+final recentTransactionsProvider =
+    StreamProvider<List<TransactionWithCategory>>((ref) {
+  return ref.watch(databaseProvider).watchRecentTransactions(limit: 40);
+});

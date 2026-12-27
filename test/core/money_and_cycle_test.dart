@@ -1,0 +1,224 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:keepr/core/models/budget_cycle.dart';
+import 'package:keepr/core/models/currency_info.dart';
+import 'package:keepr/core/utils/cycle_calculator.dart';
+
+void main() {
+  group('MoneyFormatter (integer-cent safety)', () {
+    final php = CurrencyCatalog.byCode('PHP');
+    final jpy = CurrencyCatalog.byCode('JPY');
+
+    test('parses and formats 2-decimal currencies without float drift', () {
+      expect(MoneyFormatter.parseToMinorUnits('19.99', php), 1999);
+      expect(MoneyFormatter.parseToMinorUnits('0.1', php), 10);
+      expect(MoneyFormatter.parseToMinorUnits('12,500.50', php), 1250050);
+      expect(MoneyFormatter.format(1999, php), '₱19.99');
+      expect(MoneyFormatter.format(50000, php), '₱500');
+      expect(MoneyFormatter.format(-2550, php), '−₱25.50');
+    });
+
+    test('formats live numeric typing with thousands commas', () {
+      final fmt = ThousandsAmountInputFormatter(allowDecimal: true);
+      final fmtNoDec = ThousandsAmountInputFormatter(allowDecimal: false);
+
+      TextEditingValue apply(ThousandsAmountInputFormatter f, String input) {
+        return f.formatEditUpdate(
+          TextEditingValue.empty,
+          TextEditingValue(
+            text: input,
+            selection: TextSelection.collapsed(offset: input.length),
+          ),
+        );
+      }
+
+      expect(apply(fmt, '1000').text, '1,000');
+      expect(apply(fmt, '20000').text, '20,000');
+      expect(apply(fmt, '12500.5').text, '12,500.5');
+      expect(apply(fmt, '12500.567').text, '12,500.56');
+      expect(apply(fmtNoDec, '20000.99').text, '2,000,099');
+    });
+
+    test('handles zero-decimal currencies cleanly', () {
+      expect(jpy.supportsDecimals, isFalse);
+      expect(MoneyFormatter.parseToMinorUnits('1500', jpy), 1500);
+      expect(MoneyFormatter.format(1500, jpy), '¥1,500');
+      expect(MoneyFormatter.format(1500, jpy, hideBalance: true), '¥••••');
+    });
+  });
+
+  group('CycleCalculator (calendar edge cases & Safe-to-Spend)', () {
+    test('handles Feb 29 leap year and day-31 payday clamping safely', () {
+      expect(CycleCalculator.daysInMonth(2024, 2), 29);
+      expect(CycleCalculator.daysInMonth(2025, 2), 28);
+
+      final clampedLeap = CycleCalculator.clampDayInMonth(2024, 2, 31);
+      expect(clampedLeap, DateTime(2024, 2, 29));
+
+      final clampedNonLeap = CycleCalculator.clampDayInMonth(2025, 2, 31);
+      expect(clampedNonLeap, DateTime(2025, 2, 28));
+    });
+
+    test('respects weekly start day (Monday vs Sunday)', () {
+      // 2026-12-28 is a Monday.
+      final monday = DateTime(2026, 12, 28);
+      final weekMon = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.weekly,
+        now: monday,
+        weekStartDay: DateTime.monday,
+      );
+      expect(weekMon.start, DateTime(2026, 12, 28));
+      expect(weekMon.endExclusive, DateTime(2027, 1, 4));
+      expect(weekMon.daysRemainingInclusive, 7);
+
+      final weekSun = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.weekly,
+        now: monday,
+        weekStartDay: DateTime.sunday,
+      );
+      expect(weekSun.start, DateTime(2026, 12, 27));
+      expect(weekSun.daysRemainingInclusive, 6);
+    });
+
+    test('reserves unpaid recurring bills inside Safe-to-Spend', () {
+      final period = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2026, 12, 16), // 16 days remaining in Dec (16..31)
+      );
+
+      final summary = CycleCalculator.computeSafeToSpend(
+        period: period,
+        profileBaseBudgetCents: 2000000, // ₱20,000
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: const [
+          CategoryBudgetInput(
+            id: 1,
+            budgetLimitCents: 800000, // ₱8,000 rent recurring
+            budgetCycle: BudgetCycle.monthly,
+            isRecurring: true,
+          ),
+          CategoryBudgetInput(
+            id: 2,
+            budgetLimitCents: 500000, // ₱5,000 food
+            budgetCycle: BudgetCycle.monthly,
+            isRecurring: false,
+          ),
+        ],
+        spentByCategoryId: const {2: 200000}, // ₱2,000 spent on food
+        totalSpentInCycleCents: 200000,
+      );
+
+      // Budget = ₱20,000; Spent = ₱2,000; Unpaid rent reserve = ₱8,000
+      // Safe to Spend = ₱10,000
+      expect(summary.totalBudgetCents, 2000000);
+      expect(summary.upcomingRecurringReserveCents, 800000);
+      expect(summary.safeToSpendCents, 1000000);
+      expect(summary.isOverBudget, isFalse);
+      expect(summary.daysRemaining, 16);
+      expect(summary.dailyRoomCents, 1000000 ~/ 16);
+    });
+
+    test('reserves per-jar savings budgets inside Safe-to-Spend', () {
+      final period = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2026, 12, 20),
+      );
+
+      final summary = CycleCalculator.computeSafeToSpend(
+        period: period,
+        profileBaseBudgetCents: 200000, // ₱2,000
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: const [],
+        spentByCategoryId: const {},
+        totalSpentInCycleCents: 0,
+        jarBudgets: const [
+          JarBudgetInput(
+            id: 1,
+            budgetLimitCents: 50000, // ₱500 / monthly for a jar
+            budgetCycle: BudgetCycle.monthly,
+          ),
+        ],
+      );
+
+      expect(summary.jarBudgetReserveCents, 50000);
+      expect(summary.safeToSpendCents, 150000); // ₱1,500 left
+      expect(summary.isOverBudget, isFalse);
+    });
+
+    test('flags over-budget when recurring bills exceed overall budget', () {
+      final period = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2026, 12, 28),
+      );
+
+      final summary = CycleCalculator.computeSafeToSpend(
+        period: period,
+        profileBaseBudgetCents: 220000, // ₱2,200 overall monthly budget
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: const [
+          CategoryBudgetInput(
+            id: 1,
+            budgetLimitCents: 400000, // ₱4,000 fixed rent bill
+            budgetCycle: BudgetCycle.monthly,
+            isRecurring: true,
+          ),
+        ],
+        spentByCategoryId: const {},
+        totalSpentInCycleCents: 0,
+      );
+
+      expect(summary.totalBudgetCents, 220000);
+      expect(summary.safeToSpendCents, -180000);
+      expect(summary.isOverBudget, isTrue);
+      expect(summary.overBudgetByCents, 180000);
+      expect(summary.isRecurringOverBudget, isTrue);
+    });
+
+    test('evaluates planned purchases as comfortable, tight, or overBudget', () {
+      final period = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2026, 12, 22), // 10 days left
+      );
+
+      final summary = CycleCalculator.computeSafeToSpend(
+        period: period,
+        profileBaseBudgetCents: 1000000, // ₱10,000
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: const [],
+        spentByCategoryId: const {},
+        totalSpentInCycleCents: 0,
+      );
+
+      final comfortable = CycleCalculator.evaluatePurchase(
+        summary: summary,
+        amountCents: 200000, // ₱2,000 -> ₱8,000 left (80%)
+      );
+      expect(comfortable.verdict, PurchaseVerdict.comfortable);
+      expect(comfortable.remainingAfterCents, 800000);
+
+      final tight = CycleCalculator.evaluatePurchase(
+        summary: summary,
+        amountCents: 900000, // ₱9,000 -> ₱1,000 left (10%)
+      );
+      expect(tight.verdict, PurchaseVerdict.tight);
+      expect(tight.remainingAfterCents, 100000);
+
+      final over = CycleCalculator.evaluatePurchase(
+        summary: summary,
+        amountCents: 1200000, // ₱12,000 -> -₱2,000
+      );
+      expect(over.verdict, PurchaseVerdict.overBudget);
+      expect(over.overBudgetByCents, 200000);
+    });
+
+    test('computes Keep Jar daily helper using ceiling integer math', () {
+      final daily = CycleCalculator.calculateJarDailyHelperCents(
+        targetCents: 100000, // ₱1,000
+        savedCents: 25000, // ₱250 saved -> ₱750 remaining
+        targetDate: DateTime(2026, 12, 31),
+        now: DateTime(2026, 12, 21), // 10 days left
+      );
+      expect(daily, 7500); // ₱75/day
+    });
+  });
+}
