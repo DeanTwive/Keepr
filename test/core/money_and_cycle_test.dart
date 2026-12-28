@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:keepr/core/models/budget_cycle.dart';
 import 'package:keepr/core/models/currency_info.dart';
+import 'package:keepr/core/models/income_schedule.dart';
 import 'package:keepr/core/utils/cycle_calculator.dart';
 
 void main() {
@@ -16,6 +17,9 @@ void main() {
       expect(MoneyFormatter.format(1999, php), '₱19.99');
       expect(MoneyFormatter.format(50000, php), '₱500');
       expect(MoneyFormatter.format(-2550, php), '−₱25.50');
+      expect(MoneyFormatter.formatCompact(200000, php), '2k');
+      expect(MoneyFormatter.formatCompact(150000, php), '1.5k');
+      expect(MoneyFormatter.formatCompact(45000, php), '450');
     });
 
     test('formats live numeric typing with thousands commas', () {
@@ -145,6 +149,51 @@ void main() {
       expect(summary.isOverBudget, isFalse);
     });
 
+    test('handles Once bills only in their due cycle and includes income', () {
+      final decPeriod = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2026, 12, 20),
+      );
+      final janPeriod = CycleCalculator.currentPeriod(
+        cycle: BudgetCycle.monthly,
+        now: DateTime(2027, 1, 10),
+      );
+
+      final onceBill = CategoryBudgetInput(
+        id: 9,
+        budgetLimitCents: 310000, // ₱3,100 one-time bill
+        budgetCycle: BudgetCycle.once,
+        isRecurring: true,
+        oneTimeDueDate: DateTime(2026, 12, 28),
+      );
+
+      final decSummary = CycleCalculator.computeSafeToSpend(
+        period: decPeriod,
+        profileBaseBudgetCents: 1000000, // ₱10,000
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: [onceBill],
+        spentByCategoryId: const {},
+        totalSpentInCycleCents: 0,
+        totalIncomeInCycleCents: 200000, // +₱2,000 income
+      );
+      // Pool = ₱12,000; Once bill reserved in Dec = ₱3,100 -> ₱8,900 left
+      expect(decSummary.upcomingRecurringReserveCents, 310000);
+      expect(decSummary.totalIncomeCents, 200000);
+      expect(decSummary.safeToSpendCents, 890000);
+
+      final janSummary = CycleCalculator.computeSafeToSpend(
+        period: janPeriod,
+        profileBaseBudgetCents: 1000000,
+        profileBaseCycle: BudgetCycle.monthly,
+        categories: [onceBill],
+        spentByCategoryId: const {},
+        totalSpentInCycleCents: 0,
+      );
+      // In January, Dec's Once bill is no longer reserved!
+      expect(janSummary.upcomingRecurringReserveCents, 0);
+      expect(janSummary.safeToSpendCents, 1000000);
+    });
+
     test('flags over-budget when recurring bills exceed overall budget', () {
       final period = CycleCalculator.currentPeriod(
         cycle: BudgetCycle.monthly,
@@ -219,6 +268,39 @@ void main() {
         now: DateTime(2026, 12, 21), // 10 days left
       );
       expect(daily, 7500); // ₱75/day
+    });
+  });
+
+  group('IncomeSchedule (payday dates)', () {
+    test('supports Every 15 & 30, Every 30 clamped in Feb, Weekly, and Daily', () {
+      final semi = IncomeSchedule.fromStorage(
+        typeKey: 'semi_monthly',
+        daysCsv: '15,30',
+      );
+      expect(semi.describe(), 'Every 15th & 30th');
+      expect(semi.nextDate(DateTime(2026, 12, 16)), DateTime(2026, 12, 30));
+      expect(semi.nextDate(DateTime(2026, 12, 31)), DateTime(2027, 1, 15));
+
+      final febClamp = IncomeSchedule.fromStorage(
+        typeKey: 'monthly',
+        daysCsv: '30',
+      );
+      expect(febClamp.nextDate(DateTime(2025, 2, 10)), DateTime(2025, 2, 28));
+
+      final weekly = IncomeSchedule.fromStorage(
+        typeKey: 'weekly',
+        daysCsv: '5', // Friday
+      );
+      expect(weekly.describe(), 'Every Friday');
+      // 2026-12-28 is Monday -> next Friday is 2027-01-01
+      expect(weekly.nextDate(DateTime(2026, 12, 28)), DateTime(2027, 1, 1));
+
+      final daily = IncomeSchedule.fromStorage(
+        typeKey: 'daily',
+        daysCsv: '',
+      );
+      expect(daily.describe(), 'Every day');
+      expect(daily.nextDate(DateTime(2026, 12, 28)), DateTime(2026, 12, 28));
     });
   });
 }

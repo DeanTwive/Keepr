@@ -188,6 +188,31 @@ abstract final class MoneyFormatter {
     return '$sign${currency.symbol}$majorFormatted.$centsPadded';
   }
 
+  /// Ultra-compact amount string for tight spaces like calendar day cells
+  /// (e.g. "450", "2k", "1.5k", "1.2M").
+  static String formatCompact(
+    int minorUnits,
+    CurrencyInfo currency, {
+    bool hideBalance = false,
+  }) {
+    if (hideBalance) return '••';
+    final major = currency.supportsDecimals
+        ? (minorUnits.abs() / 100)
+        : minorUnits.abs().toDouble();
+    if (major >= 1000000) {
+      final m = major / 1000000;
+      return '${m == m.roundToDouble() ? m.toInt() : m.toStringAsFixed(1)}M';
+    }
+    if (major >= 1000) {
+      final k = major / 1000;
+      return '${k == k.roundToDouble() ? k.toInt() : k.toStringAsFixed(1)}k';
+    }
+    if (major == major.roundToDouble()) {
+      return major.toInt().toString();
+    }
+    return major.toStringAsFixed(0);
+  }
+
   /// Parses a user-entered numeric string (e.g. "125.5", "1,200", "500") into
   /// integer minor units without using floating-point math.
   static int parseToMinorUnits(String raw, CurrencyInfo currency) {

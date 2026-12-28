@@ -138,4 +138,115 @@ void main() {
     expect(restoredJars.length, 1);
     expect(restoredJars.first.savedCents, 125000);
   });
+
+  test('upgrades schema v1 SQLite database to v2 without losing jars', () async {
+    final migratedDb = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) {
+          raw.execute('''
+            CREATE TABLE user_profiles (
+              id INTEGER NOT NULL DEFAULT 1 PRIMARY KEY,
+              name TEXT NOT NULL DEFAULT '',
+              currency_code TEXT NOT NULL DEFAULT 'PHP',
+              default_cycle TEXT NOT NULL DEFAULT 'monthly',
+              cycle_budget_cents INTEGER NOT NULL DEFAULT 0,
+              week_start_day INTEGER NOT NULL DEFAULT 1,
+              payday_day_of_month INTEGER NOT NULL DEFAULT 1,
+              hide_balances INTEGER NOT NULL DEFAULT 0 CHECK (hide_balances IN (0, 1)),
+              onboarding_completed INTEGER NOT NULL DEFAULT 0 CHECK (onboarding_completed IN (0, 1)),
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER)),
+              updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE categories (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              icon_key TEXT NOT NULL DEFAULT 'category',
+              color_key TEXT NOT NULL DEFAULT 'sage',
+              budget_limit_cents INTEGER NOT NULL DEFAULT 0,
+              budget_cycle TEXT NOT NULL DEFAULT 'monthly',
+              is_recurring INTEGER NOT NULL DEFAULT 0 CHECK (is_recurring IN (0, 1)),
+              due_day_of_month INTEGER NULL,
+              is_watchlisted INTEGER NOT NULL DEFAULT 0 CHECK (is_watchlisted IN (0, 1)),
+              rollover_enabled INTEGER NOT NULL DEFAULT 0 CHECK (rollover_enabled IN (0, 1)),
+              is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+              sort_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE transactions (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              category_id INTEGER NOT NULL REFERENCES categories (id),
+              amount_cents INTEGER NOT NULL,
+              note TEXT NOT NULL DEFAULT '',
+              occurred_at INTEGER NOT NULL,
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE keep_jars (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              icon_key TEXT NOT NULL DEFAULT 'savings',
+              color_key TEXT NOT NULL DEFAULT 'sage',
+              target_cents INTEGER NOT NULL,
+              saved_cents INTEGER NOT NULL DEFAULT 0,
+              target_date INTEGER NULL,
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            INSERT INTO user_profiles (id, name, onboarding_completed) VALUES (1, 'Warren', 1);
+            INSERT INTO keep_jars (name, target_cents, saved_cents) VALUES ('For London', 200000, 50000);
+            PRAGMA user_version = 1;
+          ''');
+        },
+      ),
+    );
+    try {
+      final profile = await migratedDb.getProfile();
+      expect(profile?.name, 'Warren');
+      expect(profile?.onboardingCompleted, isTrue);
+      expect(profile?.themeColorValue, 0xFF2D6A4F);
+      expect(profile?.themeModeName, 'system');
+
+      final jars = await migratedDb.watchJars().first;
+      expect(jars.length, 1);
+      expect(jars.first.name, 'For London');
+      expect(jars.first.savedCents, 50000);
+      expect(jars.first.budgetLimitCents, 0);
+      expect(jars.first.budgetCycle, 'monthly');
+
+      await migratedDb.updateJarBudget(
+        jarId: jars.first.id,
+        budgetLimitCents: 30000,
+        budgetCycle: BudgetCycle.monthly,
+      );
+      final updated = await migratedDb.watchJars().first;
+      expect(updated.first.budgetLimitCents, 30000);
+
+      // Verify v4 jar history table works after upgrading from v1.
+      await migratedDb.addToJar(
+        jarId: jars.first.id,
+        deltaCents: -10000,
+        reason: 'Emergency',
+      );
+      final entries = await migratedDb.watchJarEntries(jars.first.id).first;
+      expect(entries.length, 1);
+      expect(entries.first.deltaCents, -10000);
+      expect(entries.first.reason, 'Emergency');
+    } finally {
+      await migratedDb.close();
+    }
+  });
+
+  test('supports open-ended jar (no target/date) and logs add/reduce history', () async {
+    final jarId = await db.createJar(name: 'Rainy Day');
+    await db.addToJar(jarId: jarId, deltaCents: 50000, reason: 'Payday');
+    await db.addToJar(jarId: jarId, deltaCents: -15000, reason: 'Emergency');
+
+    final jars = await db.watchJars().first;
+    expect(jars.first.targetCents, 0);
+    expect(jars.first.targetDate, isNull);
+    expect(jars.first.savedCents, 35000);
+
+    final history = await db.watchJarEntries(jarId).first;
+    expect(history.length, 2);
+    expect(history.first.deltaCents, -15000);
+    expect(history.first.reason, 'Emergency');
+    expect(history.last.deltaCents, 50000);
+  });
 }

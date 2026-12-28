@@ -14,12 +14,13 @@ class KeeprApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final seedColor = ref.watch(themeSeedColorProvider);
 
     return MaterialApp(
       title: 'keepr',
       debugShowCheckedModeBanner: false,
-      theme: KeeprTheme.light(),
-      darkTheme: KeeprTheme.dark(),
+      theme: KeeprTheme.light(seedColor: seedColor),
+      darkTheme: KeeprTheme.dark(seedColor: seedColor),
       themeMode: themeMode,
       home: const _RootGate(),
     );

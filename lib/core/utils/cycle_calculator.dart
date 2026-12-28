@@ -46,6 +46,7 @@ class CyclePeriod {
 class SafeToSpendSummary {
   const SafeToSpendSummary({
     required this.totalBudgetCents,
+    required this.totalIncomeCents,
     required this.plannedCategoryLimitsCents,
     required this.recurringBillsBudgetCents,
     required this.upcomingRecurringReserveCents,
@@ -59,6 +60,7 @@ class SafeToSpendSummary {
   });
 
   final int totalBudgetCents;
+  final int totalIncomeCents;
   final int plannedCategoryLimitsCents;
   final int recurringBillsBudgetCents;
   final int upcomingRecurringReserveCents;
@@ -70,6 +72,8 @@ class SafeToSpendSummary {
   final bool hasBudgetConfigured;
   final bool hasExplicitOverallBudget;
 
+  int get totalAvailablePoolCents => totalBudgetCents + totalIncomeCents;
+
   int get totalReservedCents =>
       upcomingRecurringReserveCents + jarBudgetReserveCents;
 
@@ -77,25 +81,28 @@ class SafeToSpendSummary {
   int get overBudgetByCents => isOverBudget ? -safeToSpendCents : 0;
 
   /// True when the user's recurring bills/category/jar limits exceed their
-  /// explicit overall budget (even before spending).
+  /// explicit overall budget + logged income (even before spending).
   bool get isPlannedOverBudget =>
       hasExplicitOverallBudget &&
-      (plannedCategoryLimitsCents + jarBudgetReserveCents) > totalBudgetCents;
+      (plannedCategoryLimitsCents + jarBudgetReserveCents) >
+          totalAvailablePoolCents;
 
   int get plannedOverByCents => isPlannedOverBudget
-      ? (plannedCategoryLimitsCents + jarBudgetReserveCents) - totalBudgetCents
+      ? (plannedCategoryLimitsCents + jarBudgetReserveCents) -
+            totalAvailablePoolCents
       : 0;
 
   bool get isRecurringOverBudget =>
       hasExplicitOverallBudget &&
-      (recurringBillsBudgetCents + jarBudgetReserveCents) > totalBudgetCents;
+      (recurringBillsBudgetCents + jarBudgetReserveCents) >
+          totalAvailablePoolCents;
 
   /// Fraction of usable budget spent or reserved (0.0 to 1.0).
   double get progressRatio {
-    if (!hasBudgetConfigured || totalBudgetCents <= 0) return 0;
+    if (!hasBudgetConfigured || totalAvailablePoolCents <= 0) return 0;
     final consumed = totalSpentCents + totalReservedCents;
     if (consumed <= 0) return 0;
-    return (consumed / totalBudgetCents).clamp(0.0, 1.0);
+    return (consumed / totalAvailablePoolCents).clamp(0.0, 1.0);
   }
 }
 
@@ -184,6 +191,7 @@ abstract final class CycleCalculator {
         );
 
       case BudgetCycle.monthly:
+      case BudgetCycle.once:
         final normalizedPayday = paydayDayOfMonth.clamp(1, 31);
         DateTime start;
         DateTime end;
@@ -244,7 +252,11 @@ abstract final class CycleCalculator {
     required BudgetCycle toCycle,
     required int daysInReferenceMonth,
   }) {
-    if (limitCents <= 0 || fromCycle == toCycle) return limitCents;
+    if (limitCents <= 0 ||
+        fromCycle == toCycle ||
+        fromCycle == BudgetCycle.once) {
+      return limitCents;
+    }
     final monthDays = daysInReferenceMonth.clamp(28, 31);
 
     return switch ((fromCycle, toCycle)) {
@@ -273,6 +285,7 @@ abstract final class CycleCalculator {
     required List<CategoryBudgetInput> categories,
     required Map<int, int> spentByCategoryId,
     required int totalSpentInCycleCents,
+    int totalIncomeInCycleCents = 0,
     List<JarBudgetInput> jarBudgets = const [],
   }) {
     final monthDays = daysInMonth(period.start.year, period.start.month);
@@ -283,6 +296,18 @@ abstract final class CycleCalculator {
 
     for (final cat in categories) {
       if (cat.budgetLimitCents <= 0) continue;
+
+      // One-time bills only apply to the cycle containing their due date.
+      if (cat.budgetCycle == BudgetCycle.once) {
+        final due = cat.oneTimeDueDate;
+        if (due != null) {
+          final dueDay = DateTime(due.year, due.month, due.day);
+          final inPeriod =
+              !dueDay.isBefore(period.start) &&
+              dueDay.isBefore(period.endExclusive);
+          if (!inPeriod) continue;
+        }
+      }
 
       final scaledLimit = convertLimitToCycle(
         limitCents: cat.budgetLimitCents,
@@ -329,10 +354,11 @@ abstract final class CycleCalculator {
         ? scaledProfileBudget
         : (sumCategoryLimitsCents + jarBudgetReserveCents);
 
-    final hasBudgetConfigured = effectiveBudgetCents > 0;
+    final totalPoolCents = effectiveBudgetCents + totalIncomeInCycleCents;
+    final hasBudgetConfigured = totalPoolCents > 0;
 
     final safeToSpendCents = hasBudgetConfigured
-        ? effectiveBudgetCents -
+        ? totalPoolCents -
               totalSpentInCycleCents -
               upcomingRecurringReserveCents -
               jarBudgetReserveCents
@@ -347,6 +373,7 @@ abstract final class CycleCalculator {
 
     return SafeToSpendSummary(
       totalBudgetCents: effectiveBudgetCents,
+      totalIncomeCents: totalIncomeInCycleCents,
       plannedCategoryLimitsCents: sumCategoryLimitsCents,
       recurringBillsBudgetCents: recurringBillsBudgetCents,
       upcomingRecurringReserveCents: upcomingRecurringReserveCents,
@@ -465,12 +492,14 @@ class CategoryBudgetInput {
     required this.budgetLimitCents,
     required this.budgetCycle,
     required this.isRecurring,
+    this.oneTimeDueDate,
   });
 
   final int id;
   final int budgetLimitCents;
   final BudgetCycle budgetCycle;
   final bool isRecurring;
+  final DateTime? oneTimeDueDate;
 }
 
 /// Lightweight domain input for per-jar savings budgets.

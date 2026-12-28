@@ -24,9 +24,26 @@ class UserProfiles extends Table {
   /// 1..31 preferred monthly cycle start / payday.
   IntColumn get paydayDayOfMonth => integer().withDefault(const Constant(1))();
 
+  /// Income / payday cadence: 'daily' | 'weekly' | 'semi_monthly' | 'monthly'.
+  TextColumn get incomeScheduleType =>
+      text().withDefault(const Constant('monthly'))();
+
+  /// Comma-separated schedule days (e.g. '15,30', '30', '1', or weekday '5').
+  TextColumn get incomeScheduleDays =>
+      text().withDefault(const Constant('1'))();
+
   BoolColumn get hideBalances => boolean().withDefault(const Constant(false))();
   BoolColumn get onboardingCompleted =>
       boolean().withDefault(const Constant(false))();
+
+  /// ARGB int for custom theme accent color (defaults to keepr sage green).
+  IntColumn get themeColorValue =>
+      integer().withDefault(const Constant(0xFF2D6A4F))();
+
+  /// Persisted theme mode: 'system' | 'light' | 'dark'.
+  TextColumn get themeModeName =>
+      text().withDefault(const Constant('system'))();
+
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 
@@ -47,6 +64,10 @@ class Categories extends Table {
 
   BoolColumn get isRecurring => boolean().withDefault(const Constant(false))();
   IntColumn get dueDayOfMonth => integer().nullable()();
+
+  /// Specific due date when a bill's frequency is 'once'.
+  DateTimeColumn get oneTimeDueDate => dateTime().nullable()();
+
   BoolColumn get isWatchlisted =>
       boolean().withDefault(const Constant(false))();
   BoolColumn get rolloverEnabled =>
@@ -64,6 +85,11 @@ class Transactions extends Table {
 
   /// Always positive integer minor units (never floating-point double).
   IntColumn get amountCents => integer()();
+
+  /// 'expense' or 'income'.
+  TextColumn get entryType =>
+      text().withDefault(const Constant('expense'))();
+
   TextColumn get note => text().withDefault(const Constant(''))();
   DateTimeColumn get occurredAt => dateTime()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -75,7 +101,9 @@ class KeepJars extends Table {
   TextColumn get name => text().withLength(min: 1, max: 60)();
   TextColumn get iconKey => text().withDefault(const Constant('savings'))();
   TextColumn get colorKey => text().withDefault(const Constant('sage'))();
-  IntColumn get targetCents => integer()();
+
+  /// Optional goal target in integer minor units (0 = open-ended jar).
+  IntColumn get targetCents => integer().withDefault(const Constant(0))();
   IntColumn get savedCents => integer().withDefault(const Constant(0))();
 
   /// Optional cycle budget allocated to this jar (auto-reserved from budget).
@@ -84,6 +112,20 @@ class KeepJars extends Table {
 
   DateTimeColumn get targetDate => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// History log of every deposit (+) and reduction (− with reason) for a Keep Jar.
+@TableIndex(name: 'idx_jar_entries_jar_id', columns: {#jarId})
+@TableIndex(name: 'idx_jar_entries_occurred_at', columns: {#occurredAt})
+class JarEntries extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get jarId =>
+      integer().references(KeepJars, #id, onDelete: KeyAction.cascade)();
+
+  /// Positive for money added, negative for money reduced/withdrawn.
+  IntColumn get deltaCents => integer()();
+  TextColumn get reason => text().withDefault(const Constant(''))();
+  DateTimeColumn get occurredAt => dateTime().withDefault(currentDateAndTime)();
 }
 
 /// Joined view model for displaying a transaction alongside its category.
@@ -108,7 +150,9 @@ class NoteRecallSuggestion {
   final int categoryId;
 }
 
-@DriftDatabase(tables: [UserProfiles, Categories, Transactions, KeepJars])
+@DriftDatabase(
+  tables: [UserProfiles, Categories, Transactions, KeepJars, JarEntries],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(
@@ -123,7 +167,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -135,6 +179,17 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await m.addColumn(keepJars, keepJars.budgetLimitCents);
         await m.addColumn(keepJars, keepJars.budgetCycle);
+      }
+      if (from < 3) {
+        await m.addColumn(userProfiles, userProfiles.themeColorValue);
+        await m.addColumn(userProfiles, userProfiles.themeModeName);
+        await m.addColumn(categories, categories.oneTimeDueDate);
+        await m.addColumn(transactions, transactions.entryType);
+      }
+      if (from < 4) {
+        await m.addColumn(userProfiles, userProfiles.incomeScheduleType);
+        await m.addColumn(userProfiles, userProfiles.incomeScheduleDays);
+        await m.createTable(jarEntries);
       }
     },
     beforeOpen: (details) async {
@@ -252,7 +307,11 @@ class AppDatabase extends _$AppDatabase {
     int? cycleBudgetCents,
     int? weekStartDay,
     int? paydayDayOfMonth,
+    String? incomeScheduleType,
+    String? incomeScheduleDays,
     bool? hideBalances,
+    int? themeColorValue,
+    String? themeModeName,
   }) async {
     final existing = await getProfile();
     final now = DateTime.now();
@@ -274,8 +333,20 @@ class AppDatabase extends _$AppDatabase {
         paydayDayOfMonth: Value(
           (paydayDayOfMonth ?? existing?.paydayDayOfMonth ?? 1).clamp(1, 31),
         ),
+        incomeScheduleType: Value(
+          incomeScheduleType ?? existing?.incomeScheduleType ?? 'monthly',
+        ),
+        incomeScheduleDays: Value(
+          incomeScheduleDays ?? existing?.incomeScheduleDays ?? '1',
+        ),
         hideBalances: Value(hideBalances ?? existing?.hideBalances ?? false),
         onboardingCompleted: Value(existing?.onboardingCompleted ?? true),
+        themeColorValue: Value(
+          themeColorValue ?? existing?.themeColorValue ?? 0xFF2D6A4F,
+        ),
+        themeModeName: Value(
+          themeModeName ?? existing?.themeModeName ?? 'system',
+        ),
         updatedAt: Value(now),
       ),
     );
@@ -319,10 +390,12 @@ class AppDatabase extends _$AppDatabase {
     BudgetCycle budgetCycle = BudgetCycle.monthly,
     bool isRecurring = false,
     int? dueDayOfMonth,
+    DateTime? oneTimeDueDate,
     bool isWatchlisted = false,
     bool rolloverEnabled = false,
   }) async {
     final countRow = await select(categories).get();
+    final isOnceBill = isRecurring && budgetCycle == BudgetCycle.once;
     return into(categories).insert(
       CategoriesCompanion.insert(
         name: name.trim(),
@@ -332,8 +405,9 @@ class AppDatabase extends _$AppDatabase {
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
         dueDayOfMonth: Value(
-          isRecurring ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
+          isRecurring && !isOnceBill ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
         ),
+        oneTimeDueDate: Value(isOnceBill ? (oneTimeDueDate ?? DateTime.now()) : null),
         isWatchlisted: Value(isWatchlisted),
         rolloverEnabled: Value(rolloverEnabled),
         sortOrder: Value(countRow.length),
@@ -350,9 +424,11 @@ class AppDatabase extends _$AppDatabase {
     required BudgetCycle budgetCycle,
     required bool isRecurring,
     required int? dueDayOfMonth,
+    DateTime? oneTimeDueDate,
     required bool isWatchlisted,
     required bool rolloverEnabled,
   }) async {
+    final isOnceBill = isRecurring && budgetCycle == BudgetCycle.once;
     await (update(categories)..where((c) => c.id.equals(id))).write(
       CategoriesCompanion(
         name: Value(name.trim()),
@@ -362,8 +438,9 @@ class AppDatabase extends _$AppDatabase {
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
         dueDayOfMonth: Value(
-          isRecurring ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
+          isRecurring && !isOnceBill ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
         ),
+        oneTimeDueDate: Value(isOnceBill ? (oneTimeDueDate ?? DateTime.now()) : null),
         isWatchlisted: Value(isWatchlisted),
         rolloverEnabled: Value(rolloverEnabled),
       ),
@@ -477,12 +554,14 @@ class AppDatabase extends _$AppDatabase {
     required int amountCents,
     required DateTime occurredAt,
     String note = '',
+    TransactionType entryType = TransactionType.expense,
   }) {
     assert(amountCents > 0, 'Transaction amount must be positive.');
     return into(transactions).insert(
       TransactionsCompanion.insert(
         categoryId: categoryId,
         amountCents: amountCents,
+        entryType: Value(entryType.storageKey),
         note: Value(note.trim()),
         occurredAt: occurredAt,
       ),
@@ -495,12 +574,14 @@ class AppDatabase extends _$AppDatabase {
     required int amountCents,
     required DateTime occurredAt,
     required String note,
+    TransactionType entryType = TransactionType.expense,
   }) async {
     assert(amountCents > 0, 'Transaction amount must be positive.');
     await (update(transactions)..where((t) => t.id.equals(id))).write(
       TransactionsCompanion(
         categoryId: Value(categoryId),
         amountCents: Value(amountCents),
+        entryType: Value(entryType.storageKey),
         occurredAt: Value(occurredAt),
         note: Value(note.trim()),
       ),
@@ -559,35 +640,72 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
+  Stream<List<JarEntry>> watchJarEntries(int jarId) {
+    return (select(jarEntries)
+          ..where((e) => e.jarId.equals(jarId))
+          ..orderBy([
+            (e) => OrderingTerm.desc(e.occurredAt),
+            (e) => OrderingTerm.desc(e.id),
+          ]))
+        .watch();
+  }
+
   Future<int> createJar({
     required String name,
-    required int targetCents,
+    int targetCents = 0,
     int savedCents = 0,
     String iconKey = 'savings',
     String colorKey = 'sage',
     DateTime? targetDate,
   }) {
-    return into(keepJars).insert(
-      KeepJarsCompanion.insert(
-        name: name.trim(),
-        targetCents: targetCents,
-        savedCents: Value(savedCents < 0 ? 0 : savedCents),
-        iconKey: Value(iconKey),
-        colorKey: Value(colorKey),
-        targetDate: Value(targetDate),
-      ),
-    );
+    final safeTarget = targetCents < 0 ? 0 : targetCents;
+    final safeSaved = savedCents < 0 ? 0 : savedCents;
+    return transaction(() async {
+      final jarId = await into(keepJars).insert(
+        KeepJarsCompanion.insert(
+          name: name.trim(),
+          targetCents: Value(safeTarget),
+          savedCents: Value(safeSaved),
+          iconKey: Value(iconKey),
+          colorKey: Value(colorKey),
+          targetDate: Value(targetDate),
+        ),
+      );
+      if (safeSaved > 0) {
+        await into(jarEntries).insert(
+          JarEntriesCompanion.insert(
+            jarId: jarId,
+            deltaCents: safeSaved,
+            reason: const Value('Starting balance'),
+          ),
+        );
+      }
+      return jarId;
+    });
   }
 
-  Future<void> addToJar({required int jarId, required int deltaCents}) async {
+  Future<void> addToJar({
+    required int jarId,
+    required int deltaCents,
+    String reason = '',
+  }) async {
     if (deltaCents == 0) return;
     await transaction(() async {
       final jar = await (select(keepJars)..where((j) => j.id.equals(jarId)))
           .getSingleOrNull();
       if (jar == null) return;
       final updated = (jar.savedCents + deltaCents).clamp(0, 999999999999);
+      final actualDelta = updated - jar.savedCents;
+      if (actualDelta == 0) return;
       await (update(keepJars)..where((j) => j.id.equals(jarId))).write(
         KeepJarsCompanion(savedCents: Value(updated)),
+      );
+      await into(jarEntries).insert(
+        JarEntriesCompanion.insert(
+          jarId: jarId,
+          deltaCents: actualDelta,
+          reason: Value(reason.trim()),
+        ),
       );
     });
   }
@@ -652,8 +770,12 @@ class AppDatabase extends _$AppDatabase {
               'cycleBudgetCents': profile.cycleBudgetCents,
               'weekStartDay': profile.weekStartDay,
               'paydayDayOfMonth': profile.paydayDayOfMonth,
+              'incomeScheduleType': profile.incomeScheduleType,
+              'incomeScheduleDays': profile.incomeScheduleDays,
               'hideBalances': profile.hideBalances,
               'onboardingCompleted': profile.onboardingCompleted,
+              'themeColorValue': profile.themeColorValue,
+              'themeModeName': profile.themeModeName,
             },
       'categories': cats
           .map(
@@ -666,6 +788,7 @@ class AppDatabase extends _$AppDatabase {
               'budgetCycle': c.budgetCycle,
               'isRecurring': c.isRecurring,
               'dueDayOfMonth': c.dueDayOfMonth,
+              'oneTimeDueDate': c.oneTimeDueDate?.toIso8601String(),
               'isWatchlisted': c.isWatchlisted,
               'rolloverEnabled': c.rolloverEnabled,
               'isArchived': c.isArchived,
@@ -678,6 +801,7 @@ class AppDatabase extends _$AppDatabase {
             (t) => {
               'categoryId': t.categoryId,
               'amountCents': t.amountCents,
+              'entryType': t.entryType,
               'note': t.note,
               'occurredAt': t.occurredAt.toIso8601String(),
             },
@@ -686,6 +810,7 @@ class AppDatabase extends _$AppDatabase {
       'jars': jars
           .map(
             (j) => {
+              'id': j.id,
               'name': j.name,
               'iconKey': j.iconKey,
               'colorKey': j.colorKey,
@@ -694,6 +819,16 @@ class AppDatabase extends _$AppDatabase {
               'budgetLimitCents': j.budgetLimitCents,
               'budgetCycle': j.budgetCycle,
               'targetDate': j.targetDate?.toIso8601String(),
+            },
+          )
+          .toList(),
+      'jarEntries': (await select(jarEntries).get())
+          .map(
+            (e) => {
+              'jarId': e.jarId,
+              'deltaCents': e.deltaCents,
+              'reason': e.reason,
+              'occurredAt': e.occurredAt.toIso8601String(),
             },
           )
           .toList(),
@@ -710,6 +845,7 @@ class AppDatabase extends _$AppDatabase {
 
     await transaction(() async {
       await delete(transactions).go();
+      await delete(jarEntries).go();
       await delete(keepJars).go();
       await delete(categories).go();
       await delete(userProfiles).go();
@@ -733,11 +869,23 @@ class AppDatabase extends _$AppDatabase {
             paydayDayOfMonth: Value(
               (profileMap['paydayDayOfMonth'] as int?) ?? 1,
             ),
+            incomeScheduleType: Value(
+              (profileMap['incomeScheduleType'] as String?) ?? 'monthly',
+            ),
+            incomeScheduleDays: Value(
+              (profileMap['incomeScheduleDays'] as String?) ?? '1',
+            ),
             hideBalances: Value(
               (profileMap['hideBalances'] as bool?) ?? false,
             ),
             onboardingCompleted: Value(
               (profileMap['onboardingCompleted'] as bool?) ?? true,
+            ),
+            themeColorValue: Value(
+              (profileMap['themeColorValue'] as int?) ?? 0xFF2D6A4F,
+            ),
+            themeModeName: Value(
+              (profileMap['themeModeName'] as String?) ?? 'system',
             ),
           ),
         );
@@ -748,6 +896,7 @@ class AppDatabase extends _$AppDatabase {
       if (rawCats is List) {
         for (final item in rawCats) {
           if (item is! Map<String, dynamic>) continue;
+          final oneTimeStr = item['oneTimeDueDate'];
           final newId = await into(categories).insert(
             CategoriesCompanion.insert(
               name: (item['name'] as String?) ?? 'Category',
@@ -759,6 +908,9 @@ class AppDatabase extends _$AppDatabase {
               ),
               isRecurring: Value((item['isRecurring'] as bool?) ?? false),
               dueDayOfMonth: Value(item['dueDayOfMonth'] as int?),
+              oneTimeDueDate: Value(
+                oneTimeStr is String ? DateTime.tryParse(oneTimeStr) : null,
+              ),
               isWatchlisted: Value((item['isWatchlisted'] as bool?) ?? false),
               rolloverEnabled: Value(
                 (item['rolloverEnabled'] as bool?) ?? false,
@@ -793,6 +945,7 @@ class AppDatabase extends _$AppDatabase {
             TransactionsCompanion.insert(
               categoryId: mappedCatId,
               amountCents: amount,
+              entryType: Value((item['entryType'] as String?) ?? 'expense'),
               note: Value((item['note'] as String?) ?? ''),
               occurredAt: occurred,
             ),
@@ -800,19 +953,20 @@ class AppDatabase extends _$AppDatabase {
         }
       }
 
+      final jarIdMap = <int, int>{};
       final rawJars = decoded['jars'];
       if (rawJars is List) {
         for (final item in rawJars) {
           if (item is! Map<String, dynamic>) continue;
-          final target = item['targetCents'];
-          if (target is! int || target <= 0) continue;
+          final target = (item['targetCents'] as int?) ?? 0;
+          if (target < 0) continue;
           final targetDateStr = item['targetDate'];
-          await into(keepJars).insert(
+          final newJarId = await into(keepJars).insert(
             KeepJarsCompanion.insert(
               name: (item['name'] as String?) ?? 'Keep Jar',
               iconKey: Value((item['iconKey'] as String?) ?? 'savings'),
               colorKey: Value((item['colorKey'] as String?) ?? 'sage'),
-              targetCents: target,
+              targetCents: Value(target),
               savedCents: Value((item['savedCents'] as int?) ?? 0),
               budgetLimitCents: Value((item['budgetLimitCents'] as int?) ?? 0),
               budgetCycle: Value(
@@ -825,6 +979,33 @@ class AppDatabase extends _$AppDatabase {
               ),
             ),
           );
+          final oldJarId = item['id'];
+          if (oldJarId is int) {
+            jarIdMap[oldJarId] = newJarId;
+          }
+        }
+      }
+
+      final rawJarEntries = decoded['jarEntries'];
+      if (rawJarEntries is List) {
+        for (final item in rawJarEntries) {
+          if (item is! Map<String, dynamic>) continue;
+          final mappedJarId = jarIdMap[item['jarId']];
+          final delta = item['deltaCents'];
+          if (mappedJarId == null || delta is! int || delta == 0) continue;
+          final occurredStr = item['occurredAt'];
+          await into(jarEntries).insert(
+            JarEntriesCompanion.insert(
+              jarId: mappedJarId,
+              deltaCents: delta,
+              reason: Value((item['reason'] as String?) ?? ''),
+              occurredAt: Value(
+                occurredStr is String
+                    ? DateTime.tryParse(occurredStr) ?? DateTime.now()
+                    : DateTime.now(),
+              ),
+            ),
+          );
         }
       }
     });
@@ -833,6 +1014,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> resetAllLocalData() async {
     await transaction(() async {
       await delete(transactions).go();
+      await delete(jarEntries).go();
       await delete(keepJars).go();
       await delete(categories).go();
       await delete(userProfiles).go();

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/app_database.dart';
 import '../models/budget_cycle.dart';
 import '../models/currency_info.dart';
+import '../theme/keepr_theme.dart';
 import '../utils/cycle_calculator.dart';
 
 /// Authoritative on-device Drift database provider.
@@ -44,17 +45,81 @@ final jarsStreamProvider = StreamProvider<List<KeepJar>>((ref) {
   return ref.watch(databaseProvider).watchJars();
 });
 
-/// Theme mode controller (System / Light / Dark).
-class ThemeModeNotifier extends Notifier<ThemeMode> {
+/// Reactive history entries stream for a specific Keep Jar.
+final jarEntriesProvider = StreamProvider.family<List<JarEntry>, int>((
+  ref,
+  jarId,
+) {
+  return ref.watch(databaseProvider).watchJarEntries(jarId);
+});
+
+/// Theme mode controller (System / Light / Dark), synced with local profile.
+class ThemeModeNotifier extends Notifier<ThemeMode?> {
   @override
-  ThemeMode build() => ThemeMode.system;
+  ThemeMode? build() => null;
 
   void setThemeMode(ThemeMode mode) => state = mode;
 }
 
-final themeModeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+final themeModeOverrideProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode?>(
   ThemeModeNotifier.new,
 );
+
+final themeModeProvider = Provider<ThemeMode>((ref) {
+  final override = ref.watch(themeModeOverrideProvider);
+  if (override != null) return override;
+  final persisted = ref.watch(profileStreamProvider).value?.themeModeName;
+  return switch (persisted) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+});
+
+/// Custom app theme seed color persisted in local SQLite (defaults to green).
+final themeSeedColorProvider = Provider<Color>((ref) {
+  final value = ref.watch(profileStreamProvider).value?.themeColorValue;
+  if (value == null) return KeeprTheme.defaultSeedColor;
+  return Color(value);
+});
+
+/// Selected month displayed on the Home spending calendar.
+class CalendarMonthNotifier extends Notifier<DateTime> {
+  @override
+  DateTime build() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, 1);
+  }
+
+  void previousMonth() {
+    state = DateTime(state.year, state.month - 1, 1);
+  }
+
+  void nextMonth() {
+    state = DateTime(state.year, state.month + 1, 1);
+  }
+
+  void setMonth(DateTime date) {
+    state = DateTime(date.year, date.month, 1);
+  }
+}
+
+final calendarMonthProvider =
+    NotifierProvider<CalendarMonthNotifier, DateTime>(
+  CalendarMonthNotifier.new,
+);
+
+/// Reactive transactions stream for the currently viewed calendar month.
+final calendarMonthTransactionsProvider =
+    StreamProvider<List<TransactionWithCategory>>((ref) {
+  final monthStart = ref.watch(calendarMonthProvider);
+  final nextMonth = DateTime(monthStart.year, monthStart.month + 1, 1);
+  return ref.watch(databaseProvider).watchTransactionsInRange(
+        start: monthStart,
+        endExclusive: nextMonth,
+      );
+});
 
 /// Currently active cycle override on the Home Dashboard.
 ///

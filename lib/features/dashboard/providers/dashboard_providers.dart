@@ -77,14 +77,20 @@ final dashboardSnapshotProvider = Provider<AsyncValue<DashboardSnapshot>>((
 
   final spentByCategory = <int, int>{};
   var totalSpentCents = 0;
+  var totalIncomeCents = 0;
   for (final item in txs) {
     final amount = item.transaction.amountCents;
-    totalSpentCents += amount;
-    spentByCategory.update(
-      item.transaction.categoryId,
-      (v) => v + amount,
-      ifAbsent: () => amount,
-    );
+    final type = TransactionType.fromStorageKey(item.transaction.entryType);
+    if (type == TransactionType.income) {
+      totalIncomeCents += amount;
+    } else {
+      totalSpentCents += amount;
+      spentByCategory.update(
+        item.transaction.categoryId,
+        (v) => v + amount,
+        ifAbsent: () => amount,
+      );
+    }
   }
 
   final monthDays = CycleCalculator.daysInMonth(
@@ -99,6 +105,7 @@ final dashboardSnapshotProvider = Provider<AsyncValue<DashboardSnapshot>>((
           budgetLimitCents: c.budgetLimitCents,
           budgetCycle: BudgetCycle.fromStorageKey(c.budgetCycle),
           isRecurring: c.isRecurring,
+          oneTimeDueDate: c.oneTimeDueDate,
         ),
       )
       .toList(growable: false);
@@ -120,21 +127,34 @@ final dashboardSnapshotProvider = Provider<AsyncValue<DashboardSnapshot>>((
     categories: budgetInputs,
     spentByCategoryId: spentByCategory,
     totalSpentInCycleCents: totalSpentCents,
+    totalIncomeInCycleCents: totalIncomeCents,
     jarBudgets: jarBudgetInputs,
   );
 
   final progressList = categories
       .map(
-        (cat) => CategoryProgressItem(
-          category: cat,
-          scaledLimitCents: CycleCalculator.convertLimitToCycle(
+        (cat) {
+          final catCycle = BudgetCycle.fromStorageKey(cat.budgetCycle);
+          var scaled = CycleCalculator.convertLimitToCycle(
             limitCents: cat.budgetLimitCents,
-            fromCycle: BudgetCycle.fromStorageKey(cat.budgetCycle),
+            fromCycle: catCycle,
             toCycle: period.cycle,
             daysInReferenceMonth: monthDays,
-          ),
-          spentCents: spentByCategory[cat.id] ?? 0,
-        ),
+          );
+          if (catCycle == BudgetCycle.once && cat.oneTimeDueDate != null) {
+            final due = cat.oneTimeDueDate!;
+            final dueDay = DateTime(due.year, due.month, due.day);
+            final inPeriod =
+                !dueDay.isBefore(period.start) &&
+                dueDay.isBefore(period.endExclusive);
+            if (!inPeriod) scaled = 0;
+          }
+          return CategoryProgressItem(
+            category: cat,
+            scaledLimitCents: scaled,
+            spentCents: spentByCategory[cat.id] ?? 0,
+          );
+        },
       )
       .toList(growable: false);
 

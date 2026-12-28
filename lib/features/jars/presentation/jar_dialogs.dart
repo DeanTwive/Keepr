@@ -4,29 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/database/app_database.dart';
-import '../../../core/models/budget_cycle.dart';
 import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 
-/// Opens a sheet to set a Daily/Weekly/Monthly savings budget for a particular
-/// Keep Jar (auto-reserved from Safe-to-Spend).
-Future<void> showJarBudgetSheet(
-  BuildContext context, {
-  required List<KeepJar> jars,
-  KeepJar? initialJar,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => _JarBudgetSheet(jars: jars, initialJar: initialJar),
-  );
-}
-
-/// Opens a friendly, clear bottom sheet to add money to (or withdraw from) a Keep Jar.
-Future<void> showAddMoneyToJarSheet(
+/// Opens a sheet showing a Keep Jar's full deposit/reduction history with 1-tap
+/// Add money, Reduce (with reason), and Edit actions.
+Future<void> showJarHistorySheet(
   BuildContext context, {
   required KeepJar jar,
 }) {
@@ -34,11 +19,28 @@ Future<void> showAddMoneyToJarSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => _AddMoneyToJarSheet(jar: jar),
+    builder: (_) => _JarHistorySheet(jarId: jar.id, initialJar: jar),
   );
 }
 
-/// Opens the create/edit Keep Jar bottom sheet.
+/// Opens a bottom sheet to add money to or reduce (with a reason) a Keep Jar.
+Future<void> showAddMoneyToJarSheet(
+  BuildContext context, {
+  required KeepJar jar,
+  bool initialReduce = false,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _AddMoneyToJarSheet(
+      jar: jar,
+      initialReduce: initialReduce,
+    ),
+  );
+}
+
+/// Opens the create/edit Keep Jar bottom sheet (goal amount & target date are optional).
 Future<void> showJarEditorSheet(
   BuildContext context, {
   KeepJar? existing,
@@ -51,253 +53,230 @@ Future<void> showJarEditorSheet(
   );
 }
 
-class _JarBudgetSheet extends ConsumerStatefulWidget {
-  const _JarBudgetSheet({
-    required this.jars,
-    this.initialJar,
+class _JarHistorySheet extends ConsumerWidget {
+  const _JarHistorySheet({
+    required this.jarId,
+    required this.initialJar,
   });
 
-  final List<KeepJar> jars;
-  final KeepJar? initialJar;
+  static final DateFormat _entryDate = DateFormat('MMM d, yyyy • h:mm a');
+
+  final int jarId;
+  final KeepJar initialJar;
 
   @override
-  ConsumerState<_JarBudgetSheet> createState() => _JarBudgetSheetState();
-}
-
-class _JarBudgetSheetState extends ConsumerState<_JarBudgetSheet> {
-  final _budgetController = TextEditingController();
-  late int _selectedJarId;
-  late BudgetCycle _selectedCycle;
-  bool _isSaving = false;
-
-  KeepJar get _selectedJar {
-    for (final j in widget.jars) {
-      if (j.id == _selectedJarId) return j;
-    }
-    return widget.jars.first;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initialJar ?? widget.jars.first;
-    _selectedJarId = initial.id;
-    _selectedCycle = BudgetCycle.fromStorageKey(initial.budgetCycle);
-    final currency = ref.read(currencyProvider);
-    _budgetController.text = MoneyFormatter.toEditableString(
-      initial.budgetLimitCents,
-      currency,
-    );
-  }
-
-  @override
-  void dispose() {
-    _budgetController.dispose();
-    super.dispose();
-  }
-
-  void _selectJar(KeepJar jar, CurrencyInfo currency) {
-    setState(() {
-      _selectedJarId = jar.id;
-      _selectedCycle = BudgetCycle.fromStorageKey(jar.budgetCycle);
-      _budgetController.text = MoneyFormatter.toEditableString(
-        jar.budgetLimitCents,
-        currency,
-      );
-    });
-  }
-
-  Future<void> _save(CurrencyInfo currency) async {
-    if (_isSaving) return;
-    setState(() => _isSaving = true);
-    try {
-      final cents = MoneyFormatter.parseToMinorUnits(
-        _budgetController.text,
-        currency,
-      );
-      await ref.read(databaseProvider).updateJarBudget(
-            jarId: _selectedJar.id,
-            budgetLimitCents: cents,
-            budgetCycle: _selectedCycle,
-          );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      final msg = cents > 0
-          ? 'Set ${MoneyFormatter.format(cents, currency)} / ${_selectedCycle.label.toLowerCase()} budget for ${_selectedJar.name}.'
-          : 'Cleared budget for ${_selectedJar.name}.';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = context.keeprColors;
+    final brightness = theme.brightness;
     final currency = ref.watch(currencyProvider);
     final hideBalances = ref.watch(hideBalancesProvider);
 
-    final jar = _selectedJar;
+    final jars = ref.watch(jarsStreamProvider).value;
+    KeepJar jar = initialJar;
+    if (jars != null) {
+      for (final item in jars) {
+        if (item.id == jarId) {
+          jar = item;
+          break;
+        }
+      }
+    }
+
+    final entriesAsync = ref.watch(jarEntriesProvider(jarId));
+    final accent = CategoryCatalog.colorFor(jar.colorKey, brightness);
+    final hasTarget = jar.targetCents > 0;
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
+        padding: const EdgeInsets.fromLTRB(
+          KeeprSpacing.xl,
+          0,
+          KeeprSpacing.xl,
+          KeeprSpacing.lg,
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KeeprSpacing.xl,
-            0,
-            KeeprSpacing.xl,
-            KeeprSpacing.lg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Set budget for a jar',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.xxs),
-              Text(
-                'Reserve part of your budget automatically for a Keep Jar.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.md),
-
-              if (widget.jars.length > 1) ...[
-                Text(
-                  'Choose jar',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: CategoryCatalog.containerColorFor(
+                    jar.colorKey,
+                    brightness,
+                  ),
+                  child: Icon(
+                    CategoryCatalog.iconFor(jar.iconKey),
+                    color: accent,
+                    size: 22,
                   ),
                 ),
-                const SizedBox(height: KeeprSpacing.xs),
-                Wrap(
-                  spacing: KeeprSpacing.xs,
-                  runSpacing: KeeprSpacing.xs,
-                  children: [
-                    for (final item in widget.jars)
-                      ChoiceChip(
-                        avatar: Icon(
-                          CategoryCatalog.iconFor(item.iconKey),
-                          size: 16,
-                        ),
-                        label: Text(item.name),
-                        selected: item.id == jar.id,
-                        onSelected: (_) => _selectJar(item, currency),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: KeeprSpacing.md),
-              ] else ...[
-                Container(
-                  padding: const EdgeInsets.all(KeeprSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
+                const SizedBox(width: KeeprSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        CategoryCatalog.iconFor(jar.iconKey),
-                        color: CategoryCatalog.colorFor(
-                          jar.colorKey,
-                          theme.brightness,
+                      Text(
+                        jar.name,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(width: KeeprSpacing.sm),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              jar.name,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              'Goal: ${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} of ${MoneyFormatter.format(jar.targetCents, currency, hideBalance: hideBalances)}',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.textMuted,
-                              ),
-                            ),
-                          ],
+                      Text(
+                        hasTarget
+                            ? '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved of ${MoneyFormatter.format(jar.targetCents, currency, hideBalance: hideBalances)}'
+                            : '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved • Open jar',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.textMuted,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: KeeprSpacing.md),
+                IconButton(
+                  tooltip: 'Edit jar',
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    showJarEditorSheet(context, existing: jar);
+                  },
+                  icon: const Icon(Icons.edit_outlined),
+                ),
               ],
+            ),
+            const SizedBox(height: KeeprSpacing.md),
 
-              Text(
-                'Budget cycle',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+            // Quick Add / Reduce action row
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => showAddMoneyToJarSheet(
+                      context,
+                      jar: jar,
+                      initialReduce: false,
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Add money'),
+                  ),
                 ),
-              ),
-              const SizedBox(height: KeeprSpacing.xs),
-              SegmentedButton<BudgetCycle>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: BudgetCycle.daily,
-                    label: Text('Daily'),
+                const SizedBox(width: KeeprSpacing.xs),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: jar.savedCents > 0
+                        ? () => showAddMoneyToJarSheet(
+                            context,
+                            jar: jar,
+                            initialReduce: true,
+                          )
+                        : null,
+                    icon: const Icon(Icons.remove_rounded, size: 18),
+                    label: const Text('Reduce'),
                   ),
-                  ButtonSegment(
-                    value: BudgetCycle.weekly,
-                    label: Text('Weekly'),
-                  ),
-                  ButtonSegment(
-                    value: BudgetCycle.monthly,
-                    label: Text('Monthly'),
-                  ),
-                ],
-                selected: {_selectedCycle},
-                onSelectionChanged: (s) =>
-                    setState(() => _selectedCycle = s.first),
-              ),
-              const SizedBox(height: KeeprSpacing.md),
+                ),
+              ],
+            ),
+            const SizedBox(height: KeeprSpacing.lg),
 
-              TextField(
-                controller: _budgetController,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                keyboardType: TextInputType.numberWithOptions(
-                  decimal: currency.supportsDecimals,
-                ),
-                inputFormatters: [
-                  ThousandsAmountInputFormatter(
-                    allowDecimal: currency.supportsDecimals,
-                  ),
-                ],
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-                decoration: InputDecoration(
-                  labelText: '${_selectedCycle.label} budget for ${jar.name}',
-                  prefixText: '${currency.symbol} ',
-                  hintText: currency.supportsDecimals ? '0.00' : '0',
-                  helperText: 'Set to 0 to remove the reserved jar budget.',
-                ),
+            Text(
+              'History',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(height: KeeprSpacing.lg),
+            ),
+            const SizedBox(height: KeeprSpacing.xs),
 
-              FilledButton(
-                onPressed: _isSaving ? null : () => _save(currency),
-                child: Text('Save budget for ${jar.name}'),
+            entriesAsync.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.all(KeeprSpacing.lg),
+                child: Center(child: CircularProgressIndicator()),
               ),
-            ],
-          ),
+              error: (err, _) => Padding(
+                padding: const EdgeInsets.all(KeeprSpacing.md),
+                child: Text('Could not load history: $err'),
+              ),
+              data: (entries) {
+                if (entries.isEmpty) {
+                  return Container(
+                    padding: const EdgeInsets.all(KeeprSpacing.lg),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      'No history yet. Tap "Add money" above whenever you save into ${jar.name}.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.textMuted,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  );
+                }
+
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: entries.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: colors.borderSubtle),
+                    itemBuilder: (_, index) {
+                      final entry = entries[index];
+                      final isAdd = entry.deltaCents > 0;
+                      final reasonText = entry.reason.trim().isNotEmpty
+                          ? entry.reason.trim()
+                          : (isAdd ? 'Added to jar' : 'Reduced from jar');
+
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 18,
+                          backgroundColor: isAdd
+                              ? colors.positiveContainer
+                              : colors.softAlertContainer,
+                          child: Icon(
+                            isAdd ? Icons.add_rounded : Icons.remove_rounded,
+                            size: 18,
+                            color: isAdd ? colors.positive : colors.softAlert,
+                          ),
+                        ),
+                        title: Text(
+                          reasonText,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          _entryDate.format(entry.occurredAt),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.textMuted,
+                          ),
+                        ),
+                        trailing: Text(
+                          MoneyFormatter.format(
+                            entry.deltaCents,
+                            currency,
+                            hideBalance: hideBalances,
+                            showPlusSign: isAdd,
+                          ),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isAdd ? colors.positive : colors.softAlert,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -305,9 +284,13 @@ class _JarBudgetSheetState extends ConsumerState<_JarBudgetSheet> {
 }
 
 class _AddMoneyToJarSheet extends ConsumerStatefulWidget {
-  const _AddMoneyToJarSheet({required this.jar});
+  const _AddMoneyToJarSheet({
+    required this.jar,
+    this.initialReduce = false,
+  });
 
   final KeepJar jar;
+  final bool initialReduce;
 
   @override
   ConsumerState<_AddMoneyToJarSheet> createState() =>
@@ -315,19 +298,34 @@ class _AddMoneyToJarSheet extends ConsumerStatefulWidget {
 }
 
 class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
+  static const _reduceReasonPresets = [
+    'Emergency',
+    'Unexpected bill',
+    'Medical',
+    'Used for goal',
+    'Moved to budget',
+  ];
+
   final _amountController = TextEditingController();
-  bool _isWithdraw = false;
+  final _reasonController = TextEditingController();
+  late bool _isReduce;
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _isReduce = widget.initialReduce;
+  }
 
   @override
   void dispose() {
     _amountController.dispose();
+    _reasonController.dispose();
     super.dispose();
   }
 
   List<int> _quickPresetMinorUnits(CurrencyInfo currency) {
     if (!currency.supportsDecimals) {
-      // Whole-unit currencies like JPY, KRW, VND, IDR
       return const [500, 1000, 5000, 10000];
     }
     return const [5000, 10000, 50000, 100000]; // 50, 100, 500, 1000
@@ -341,11 +339,15 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
     );
     if (amountCents <= 0) return;
 
+    final reason = _reasonController.text.trim();
+    if (_isReduce && reason.isEmpty) return;
+
     setState(() => _isSaving = true);
     try {
       await ref.read(databaseProvider).addToJar(
             jarId: widget.jar.id,
-            deltaCents: _isWithdraw ? -amountCents : amountCents,
+            deltaCents: _isReduce ? -amountCents : amountCents,
+            reason: reason,
           );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -353,8 +355,8 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            _isWithdraw
-                ? 'Took $formatted out of ${widget.jar.name}.'
+            _isReduce
+                ? 'Reduced $formatted from ${widget.jar.name} ($reason).'
                 : 'Added $formatted to ${widget.jar.name}!',
           ),
         ),
@@ -371,19 +373,28 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
     final currency = ref.watch(currencyProvider);
     final hideBalances = ref.watch(hideBalancesProvider);
 
-    final remainingToGoal = (widget.jar.targetCents - widget.jar.savedCents)
-        .clamp(0, widget.jar.targetCents);
+    final hasTarget = widget.jar.targetCents > 0;
+    final remainingToGoal = hasTarget
+        ? (widget.jar.targetCents - widget.jar.savedCents).clamp(
+            0,
+            widget.jar.targetCents,
+          )
+        : 0;
     final amountCents = MoneyFormatter.parseToMinorUnits(
       _amountController.text,
       currency,
     );
-    final canSubmit = amountCents > 0 && !_isSaving;
+    final hasReason = _reasonController.text.trim().isNotEmpty;
+    final canSubmit =
+        amountCents > 0 && (!_isReduce || hasReason) && !_isSaving;
     final presets = _quickPresetMinorUnits(currency);
 
     final ctaLabel = amountCents <= 0
         ? 'Enter or tap an amount above'
-        : _isWithdraw
-        ? 'Take out ${MoneyFormatter.format(amountCents, currency)}'
+        : _isReduce && !hasReason
+        ? 'Add a short reason to reduce'
+        : _isReduce
+        ? 'Reduce ${MoneyFormatter.format(amountCents, currency)} from ${widget.jar.name}'
         : 'Add ${MoneyFormatter.format(amountCents, currency)} to ${widget.jar.name}';
 
     return SafeArea(
@@ -404,8 +415,8 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                _isWithdraw
-                    ? 'Take money out of ${widget.jar.name}'
+                _isReduce
+                    ? 'Reduce ${widget.jar.name}'
                     : 'Add money to ${widget.jar.name}',
                 style: theme.textTheme.titleLarge?.copyWith(
                   fontWeight: FontWeight.w700,
@@ -413,9 +424,11 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
               ),
               const SizedBox(height: KeeprSpacing.xxs),
               Text(
-                remainingToGoal > 0
-                    ? 'Currently saved: ${MoneyFormatter.format(widget.jar.savedCents, currency, hideBalance: hideBalances)} • ${MoneyFormatter.format(remainingToGoal, currency, hideBalance: hideBalances)} left to reach goal'
-                    : 'Currently saved: ${MoneyFormatter.format(widget.jar.savedCents, currency, hideBalance: hideBalances)} • Goal reached!',
+                hasTarget
+                    ? (remainingToGoal > 0
+                          ? 'Currently saved: ${MoneyFormatter.format(widget.jar.savedCents, currency, hideBalance: hideBalances)} • ${MoneyFormatter.format(remainingToGoal, currency, hideBalance: hideBalances)} left to goal'
+                          : 'Currently saved: ${MoneyFormatter.format(widget.jar.savedCents, currency, hideBalance: hideBalances)} • Goal reached!')
+                    : 'Currently saved: ${MoneyFormatter.format(widget.jar.savedCents, currency, hideBalance: hideBalances)}',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.textMuted,
                 ),
@@ -433,12 +446,12 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
                   ButtonSegment(
                     value: true,
                     icon: Icon(Icons.remove_rounded, size: 18),
-                    label: Text('Take out'),
+                    label: Text('Reduce'),
                   ),
                 ],
-                selected: {_isWithdraw},
+                selected: {_isReduce},
                 onSelectionChanged: (s) =>
-                    setState(() => _isWithdraw = s.first),
+                    setState(() => _isReduce = s.first),
               ),
               const SizedBox(height: KeeprSpacing.md),
 
@@ -476,7 +489,7 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
                         });
                       },
                     ),
-                  if (!_isWithdraw && remainingToGoal > 0)
+                  if (!_isReduce && hasTarget && remainingToGoal > 0)
                     ActionChip(
                       label: Text(
                         'Finish goal (${MoneyFormatter.format(remainingToGoal, currency, hideBalance: hideBalances)})',
@@ -525,9 +538,65 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
                       : null,
                 ),
               ),
+              const SizedBox(height: KeeprSpacing.md),
+
+              // Reason textbox (required when reducing; optional note when adding)
+              if (_isReduce) ...[
+                Text(
+                  'Why are you reducing this jar?',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                Wrap(
+                  spacing: KeeprSpacing.xs,
+                  runSpacing: KeeprSpacing.xs,
+                  children: [
+                    for (final preset in _reduceReasonPresets)
+                      ChoiceChip(
+                        label: Text(preset),
+                        selected: _reasonController.text.trim() == preset,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _reasonController.text = preset);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                TextField(
+                  controller: _reasonController,
+                  onChanged: (_) => setState(() {}),
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (required)',
+                    hintText: 'e.g. Emergency, medical, unexpected bill',
+                    helperText:
+                        'Saved in your jar history so you always remember why.',
+                    isDense: true,
+                  ),
+                ),
+              ] else ...[
+                TextField(
+                  controller: _reasonController,
+                  onChanged: (_) => setState(() {}),
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Note (optional)',
+                    hintText: 'e.g. Payday savings, extra cash',
+                    isDense: true,
+                  ),
+                ),
+              ],
               const SizedBox(height: KeeprSpacing.lg),
 
               FilledButton(
+                style: _isReduce
+                    ? FilledButton.styleFrom(
+                        backgroundColor: colors.softAlert,
+                      )
+                    : null,
                 onPressed: canSubmit ? () => _submit(currency) : null,
                 child: Text(
                   ctaLabel,
@@ -600,11 +669,12 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
 
   Future<void> _save(CurrencyInfo currency) async {
     final name = _nameController.text.trim();
+    if (name.isEmpty || _isSaving) return;
+
     final targetCents = MoneyFormatter.parseToMinorUnits(
       _targetController.text,
       currency,
     );
-    if (name.isEmpty || targetCents <= 0 || _isSaving) return;
 
     setState(() => _isSaving = true);
     try {
@@ -707,6 +777,7 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
               const SizedBox(height: KeeprSpacing.md),
               TextField(
                 controller: _nameController,
+                onChanged: (_) => setState(() {}),
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
                   labelText: 'Jar name',
@@ -725,8 +796,9 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
                   ),
                 ],
                 decoration: InputDecoration(
-                  labelText: 'Goal amount',
+                  labelText: 'Goal amount (optional)',
                   prefixText: '${currency.symbol} ',
+                  helperText: 'Leave blank for an open-ended savings jar.',
                 ),
               ),
               const SizedBox(height: KeeprSpacing.md),
@@ -751,7 +823,7 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
                 title: const Text('Target date (optional)'),
                 subtitle: Text(
                   _targetDate == null
-                      ? 'Set a date to see your daily saving pace'
+                      ? 'Optional — set to see a daily saving pace'
                       : _dateFormat.format(_targetDate!),
                 ),
                 trailing: Row(
@@ -820,7 +892,9 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
               ),
               const SizedBox(height: KeeprSpacing.lg),
               FilledButton(
-                onPressed: _isSaving ? null : () => _save(currency),
+                onPressed: _isSaving || _nameController.text.trim().isEmpty
+                    ? null
+                    : () => _save(currency),
                 child: Text(_isEditing ? 'Save Keep Jar' : 'Create Keep Jar'),
               ),
             ],

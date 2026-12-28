@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/models/budget_cycle.dart';
+import '../../../core/models/income_schedule.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import 'income_schedule_sheet.dart';
 
 /// 100% offline settings, preferences, and local JSON backup screen (no sign-in).
 class SettingsScreen extends ConsumerWidget {
@@ -27,11 +29,19 @@ class SettingsScreen extends ConsumerWidget {
     final currency = ref.watch(currencyProvider);
     final hideBalances = ref.watch(hideBalancesProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final seedColor = ref.watch(themeSeedColorProvider);
     final colors = context.keeprColors;
+
+    final isDefaultGreen =
+        seedColor.toARGB32() == KeeprTheme.defaultColorValue;
 
     final defaultCycle = BudgetCycle.fromStorageKey(profile?.defaultCycle);
     final weekStart = profile?.weekStartDay ?? DateTime.monday;
-    final payday = profile?.paydayDayOfMonth ?? 1;
+    final incomeSchedule = IncomeSchedule.fromStorage(
+      typeKey: profile?.incomeScheduleType,
+      daysCsv: profile?.incomeScheduleDays,
+      fallbackDay: profile?.paydayDayOfMonth ?? 1,
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -182,20 +192,14 @@ class SettingsScreen extends ConsumerWidget {
                 Divider(height: 1, color: colors.borderSubtle),
                 ListTile(
                   leading: const Icon(Icons.event_repeat_outlined),
-                  title: const Text('Monthly cycle start / payday'),
-                  trailing: DropdownButton<int>(
-                    value: payday.clamp(1, 31),
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (var d = 1; d <= 31; d++)
-                        DropdownMenuItem(value: d, child: Text('Day $d')),
-                    ],
-                    onChanged: (value) async {
-                      if (value == null) return;
-                      await ref
-                          .read(databaseProvider)
-                          .updateProfile(paydayDayOfMonth: value);
-                    },
+                  title: const Text('Income / Payday schedule'),
+                  subtitle: Text(
+                    '${incomeSchedule.describe()} • ${incomeSchedule.nextPaydaySummary(DateTime.now())}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showIncomeScheduleSheet(
+                    context,
+                    initial: incomeSchedule,
                   ),
                 ),
               ],
@@ -250,13 +254,45 @@ class SettingsScreen extends ConsumerWidget {
                             ),
                           ],
                           selected: {themeMode},
-                          onSelectionChanged: (s) => ref
-                              .read(themeModeProvider.notifier)
-                              .setThemeMode(s.first),
+                          onSelectionChanged: (s) async {
+                            final picked = s.first;
+                            ref
+                                .read(themeModeOverrideProvider.notifier)
+                                .setThemeMode(picked);
+                            await ref.read(databaseProvider).updateProfile(
+                                  themeModeName: switch (picked) {
+                                    ThemeMode.light => 'light',
+                                    ThemeMode.dark => 'dark',
+                                    ThemeMode.system => 'system',
+                                  },
+                                );
+                          },
                         ),
                       ),
                     ],
                   ),
+                ),
+                Divider(height: 1, color: colors.borderSubtle),
+                ListTile(
+                  leading: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: seedColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                  title: const Text('Theme color'),
+                  subtitle: Text(
+                    isDefaultGreen
+                        ? 'Keepr Green (Default)'
+                        : 'Custom color (#${(seedColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()})',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showThemeColorSheet(context, ref, seedColor),
                 ),
               ],
             ),
@@ -399,6 +435,19 @@ class SettingsScreen extends ConsumerWidget {
     controller.dispose();
   }
 
+  Future<void> _showThemeColorSheet(
+    BuildContext context,
+    WidgetRef ref,
+    Color currentColor,
+  ) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ThemeColorPickerSheet(initialColor: currentColor),
+    );
+  }
+
   Future<void> _confirmReset(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -427,5 +476,403 @@ class SettingsScreen extends ConsumerWidget {
       await ref.read(databaseProvider).resetAllLocalData();
       ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
     }
+  }
+}
+
+class _ThemeColorPickerSheet extends ConsumerStatefulWidget {
+  const _ThemeColorPickerSheet({required this.initialColor});
+
+  final Color initialColor;
+
+  @override
+  ConsumerState<_ThemeColorPickerSheet> createState() =>
+      _ThemeColorPickerSheetState();
+}
+
+class _ThemeColorPickerSheetState
+    extends ConsumerState<_ThemeColorPickerSheet> {
+  late HSVColor _hsv;
+
+  @override
+  void initState() {
+    super.initState();
+    _hsv = HSVColor.fromColor(widget.initialColor);
+  }
+
+  Color get _selectedColor => _hsv.toColor();
+
+  Future<void> _applyColor(Color color) async {
+    await ref.read(databaseProvider).updateProfile(
+          themeColorValue: color.toARGB32(),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.keeprColors;
+    final selected = _selectedColor;
+    final hex = (selected.toARGB32() & 0xFFFFFF)
+        .toRadixString(16)
+        .padLeft(6, '0')
+        .toUpperCase();
+    final isDefault = selected.toARGB32() == KeeprTheme.defaultColorValue;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          KeeprSpacing.xl,
+          0,
+          KeeprSpacing.xl,
+          KeeprSpacing.lg,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Customize theme color',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (!isDefault)
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _hsv = HSVColor.fromColor(KeeprTheme.defaultSeedColor);
+                      });
+                      _applyColor(KeeprTheme.defaultSeedColor);
+                    },
+                    child: const Text('Reset green'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: KeeprSpacing.xxs),
+            Text(
+              'Pick a preset or tune any custom color you like. Saved locally on your phone.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.textMuted,
+              ),
+            ),
+            const SizedBox(height: KeeprSpacing.md),
+
+            // Live color preview bar
+            Container(
+              padding: const EdgeInsets.all(KeeprSpacing.md),
+              decoration: BoxDecoration(
+                color: selected.withValues(
+                  alpha: theme.brightness == Brightness.dark ? 0.25 : 0.14,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: selected, width: 1.5),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: selected,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.palette_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: KeeprSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isDefault ? 'Keepr Green (Default)' : 'Custom Accent',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '#$hex',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: KeeprSpacing.md),
+
+            // Curated quick presets
+            Text(
+              'Presets',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: KeeprSpacing.xs),
+            Wrap(
+              spacing: KeeprSpacing.sm,
+              runSpacing: KeeprSpacing.sm,
+              children: [
+                for (final preset in KeeprTheme.presets)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () {
+                      setState(() {
+                        _hsv = HSVColor.fromColor(preset.color);
+                      });
+                      _applyColor(preset.color);
+                    },
+                    child: Tooltip(
+                      message: preset.isDefault
+                          ? '${preset.name} (Default)'
+                          : preset.name,
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: preset.color,
+                          shape: BoxShape.circle,
+                          border:
+                              selected.toARGB32() == preset.color.toARGB32()
+                              ? Border.all(
+                                  color: theme.colorScheme.onSurface,
+                                  width: 3,
+                                )
+                              : null,
+                        ),
+                        child:
+                            selected.toARGB32() == preset.color.toARGB32()
+                            ? const Icon(
+                                Icons.check_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: KeeprSpacing.lg),
+
+            // Visual 2D Color Pad + Rainbow Hue Bar (tap or drag anywhere!)
+            Text(
+              'Tap or drag to pick any color',
+              style: theme.textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: KeeprSpacing.xs),
+            _VisualColorPad(
+              hsv: _hsv,
+              onChanged: (next) => setState(() => _hsv = next),
+              onChangeEnd: () => _applyColor(_selectedColor),
+            ),
+            const SizedBox(height: KeeprSpacing.sm),
+            _RainbowHueBar(
+              hue: _hsv.hue,
+              onChanged: (hue) => setState(() => _hsv = _hsv.withHue(hue)),
+              onChangeEnd: () => _applyColor(_selectedColor),
+            ),
+            const SizedBox(height: KeeprSpacing.lg),
+            FilledButton(
+              onPressed: () async {
+                await _applyColor(selected);
+                if (context.mounted) Navigator.of(context).pop();
+              },
+              child: const Text('Apply theme color'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive 2D Saturation × Brightness color picker pad.
+class _VisualColorPad extends StatelessWidget {
+  const _VisualColorPad({
+    required this.hsv,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final HSVColor hsv;
+  final ValueChanged<HSVColor> onChanged;
+  final VoidCallback onChangeEnd;
+
+  void _updateFromLocalOffset(Offset pos, Size size) {
+    final s = (pos.dx / size.width).clamp(0.05, 1.0);
+    final v = (1.0 - (pos.dy / size.height)).clamp(0.18, 0.95);
+    onChanged(hsv.withSaturation(s).withValue(v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pureHueColor = HSVColor.fromAHSV(1, hsv.hue, 1, 1).toColor();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const height = 160.0;
+        final size = Size(width, height);
+        final thumbX = (hsv.saturation * width).clamp(12.0, width - 12.0);
+        final thumbY = ((1.0 - hsv.value) * height).clamp(12.0, height - 12.0);
+
+        return GestureDetector(
+          onPanDown: (d) => _updateFromLocalOffset(d.localPosition, size),
+          onPanUpdate: (d) => _updateFromLocalOffset(d.localPosition, size),
+          onPanEnd: (_) => onChangeEnd(),
+          onTapUp: (d) {
+            _updateFromLocalOffset(d.localPosition, size);
+            onChangeEnd();
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Stack(
+                children: [
+                  // Base saturation gradient (white -> pure hue)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Colors.white, pureHueColor],
+                      ),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                  // Vertical value/darkness overlay (transparent -> black)
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Colors.black],
+                      ),
+                    ),
+                    child: SizedBox.expand(),
+                  ),
+                  // Draggable selection reticle
+                  Positioned(
+                    left: thumbX - 12,
+                    top: thumbY - 12,
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: hsv.toColor(),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black38,
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Interactive rainbow hue spectrum bar.
+class _RainbowHueBar extends StatelessWidget {
+  const _RainbowHueBar({
+    required this.hue,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final double hue;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onChangeEnd;
+
+  static const _rainbowColors = [
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000),
+  ];
+
+  void _updateFromX(double dx, double width) {
+    final nextHue = ((dx / width).clamp(0.0, 1.0)) * 360.0;
+    onChanged(nextHue);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const height = 28.0;
+        final thumbX = ((hue / 360.0) * width).clamp(12.0, width - 12.0);
+
+        return GestureDetector(
+          onPanDown: (d) => _updateFromX(d.localPosition.dx, width),
+          onPanUpdate: (d) => _updateFromX(d.localPosition.dx, width),
+          onPanEnd: (_) => onChangeEnd(),
+          onTapUp: (d) {
+            _updateFromX(d.localPosition.dx, width);
+            onChangeEnd();
+          },
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: _rainbowColors),
+                    ),
+                    child: SizedBox(width: double.infinity, height: 18),
+                  ),
+                ),
+                Positioned(
+                  left: thumbX - 12,
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: HSVColor.fromAHSV(1, hue, 1, 1).toColor(),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 3),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black38, blurRadius: 5),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 }

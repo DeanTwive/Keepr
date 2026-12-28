@@ -48,18 +48,21 @@ void main() {
       await tester.tap(find.text('Start keeping'));
       await tester.pumpAndSettle();
 
-      // 2. Arrives on Home Dashboard with crystal-clear remaining budget.
+      // 2. Arrives on Home Dashboard with crystal-clear remaining budget & Spending Calendar.
       expect(find.text('Hi, Maya'), findsOneWidget);
       expect(find.text('Left to spend this month'), findsOneWidget);
       expect(find.text('₱10,000'), findsWidgets);
       expect(find.text('Add a spend'), findsOneWidget);
+      expect(find.text('SPENDING CALENDAR'), findsOneWidget);
 
-      // 3. Opens Quick Add (+), verifies "Save to Jar" is first in category picker,
+      // 3. Opens Quick Add (+), verifies Expense | Income | Save toggle,
       //    types 1500 via native keyboard -> auto-formats to 1,500, and saves.
       await tester.tap(find.byTooltip('Quick add expense'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Save to Jar'), findsOneWidget);
+      expect(find.text('Expense'), findsWidgets);
+      expect(find.text('Income'), findsWidgets);
+      expect(find.text('Save'), findsOneWidget);
       expect(find.text('Enter an amount above'), findsOneWidget);
 
       await tester.enterText(find.byType(TextField).first, '1500');
@@ -113,36 +116,19 @@ void main() {
       expect(find.text('Over budget by ₱6,500'), findsOneWidget);
       expect(find.text('Save for it in a Keep Jar'), findsOneWidget);
 
-      // 7. Save for it in a Keep Jar, then set a monthly budget for that jar in Budgets & bills.
+      // 7. Save for it in a Keep Jar, then verify Budgets no longer shows Jar row & shows Payday schedule.
       await tester.tap(find.text('Save for it in a Keep Jar'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Budgets'));
       await tester.pumpAndSettle();
+      expect(find.text('Payday: Every 1st'), findsOneWidget);
+      expect(find.text('Set budget'), findsNothing);
 
-      // Verify Overall monthly budget sits above the Jar budgets row.
-      final walletRect = tester.getRect(find.text('Overall monthly budget'));
-      final jarRowRect = tester.getRect(find.text('Planned buy'));
-      expect(walletRect.top, lessThan(jarRowRect.top));
-
-      await tester.tap(find.text('Set budget'));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byType(TextField).first, '2000');
-      await tester.pump();
-      expect(find.text('2,000'), findsOneWidget);
-      await tester.tap(find.text('Save budget for Planned buy'));
-      await tester.pumpAndSettle();
-
-      // Remaining budget drops from ₱8,500 to ₱6,500 with ₱2,000 set aside for the jar.
-      expect(find.text('₱2,000 / monthly • Set aside'), findsOneWidget);
-      expect(find.text('₱6,500'), findsOneWidget);
-
-      // 8. Re-open Quick Add (+) and verify "Planned buy" jar appears first and saves to jar.
+      // 8. Re-open Quick Add (+), switch to Save mode, and save ₱1,000 to Planned buy.
       await tester.tap(find.byTooltip('Quick add expense'));
       await tester.pumpAndSettle();
-      expect(find.text('Planned buy'), findsWidgets);
-      await tester.tap(find.text('Planned buy').last);
+      await tester.tap(find.text('Save'));
       await tester.pump();
       await tester.enterText(find.byType(TextField).first, '1000');
       await tester.pump();
@@ -150,10 +136,45 @@ void main() {
       await tester.tap(find.text('Save ₱1,000 to Planned buy'));
       await tester.pumpAndSettle();
 
-      // Switch to Jars tab and verify ₱1,000 saved in Planned buy.
+      // 9. Switch to Jars tab, tap the jar to see history, and reduce ₱200 with reason "Emergency".
       await tester.tap(find.text('Jars'));
       await tester.pumpAndSettle();
       expect(find.text('₱1,000 saved of ₱15,000'), findsOneWidget);
+
+      await tester.tap(find.text('Planned buy'));
+      await tester.pumpAndSettle();
+      expect(find.text('History'), findsOneWidget);
+      expect(find.text('+₱1,000'), findsOneWidget);
+
+      await tester.tap(find.text('Reduce').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '200');
+      await tester.pump();
+      // Requires a reason before reducing
+      expect(find.text('Add a short reason to reduce'), findsOneWidget);
+
+      await tester.tap(find.text('Emergency'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Reduce ₱200 from Planned buy'));
+      await tester.tap(find.text('Reduce ₱200 from Planned buy'));
+      await tester.pumpAndSettle();
+
+      // History sheet updates immediately with the Emergency reduction.
+      expect(find.text('Emergency'), findsOneWidget);
+      expect(find.text('−₱200'), findsOneWidget);
+
+      // Dismiss history sheet and verify Settings theme color defaults to Keepr Green.
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Theme color'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('Keepr Green (Default)'), findsOneWidget);
     } finally {
       // Unmount widget tree and flush Drift's zero-duration stream cleanup timers.
       await tester.pumpWidget(const SizedBox.shrink());

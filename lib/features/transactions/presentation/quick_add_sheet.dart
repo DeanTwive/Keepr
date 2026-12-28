@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/models/budget_cycle.dart';
 import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
@@ -14,26 +15,42 @@ import '../../../core/utils/cycle_calculator.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../jars/presentation/jar_dialogs.dart';
 
-/// Opens the fast Quick Add / Edit sheet using the device's native keyboard.
+/// Modes available in the Quick Add sheet's 3-way toggle.
+enum QuickAddMode { expense, income, save }
+
+/// Opens the Quick Add / Edit sheet using the device's native keyboard.
 ///
-/// Places Keep Jars ("Save money" / jar names) first in the category picker so
-/// users can either log a spend or add money to a jar from one place.
+/// Supports Expense, Income, and Save (Keep Jar) modes, plus an optional
+/// [initialDate] when launched directly from a calendar day.
 Future<void> showQuickAddSheet(
   BuildContext context, {
   TransactionWithCategory? existing,
+  DateTime? initialDate,
+  QuickAddMode initialMode = QuickAddMode.expense,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => QuickAddSheet(existing: existing),
+    builder: (_) => QuickAddSheet(
+      existing: existing,
+      initialDate: initialDate,
+      initialMode: initialMode,
+    ),
   );
 }
 
 class QuickAddSheet extends ConsumerStatefulWidget {
-  const QuickAddSheet({super.key, this.existing});
+  const QuickAddSheet({
+    super.key,
+    this.existing,
+    this.initialDate,
+    this.initialMode = QuickAddMode.expense,
+  });
 
   final TransactionWithCategory? existing;
+  final DateTime? initialDate;
+  final QuickAddMode initialMode;
 
   @override
   ConsumerState<QuickAddSheet> createState() => _QuickAddSheetState();
@@ -41,11 +58,20 @@ class QuickAddSheet extends ConsumerStatefulWidget {
 
 class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   static final DateFormat _dateLabel = DateFormat('MMM d, yyyy');
+  static const _incomeSources = [
+    'Salary',
+    'Freelance',
+    'Bonus',
+    'Gift',
+    'Refund',
+    'Side hustle',
+  ];
 
   final _amountController = TextEditingController();
   final _noteController = TextEditingController();
   Timer? _recallDebounce;
 
+  late QuickAddMode _mode;
   int? _selectedCategoryId;
   int? _selectedJarId;
   bool _userManuallyPicked = false;
@@ -55,7 +81,6 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   List<NoteRecallSuggestion> _recentNotes = const [];
 
   bool get _isEditing => widget.existing != null;
-  bool get _isJarSelected => !_isEditing && _selectedJarId != null;
 
   @override
   void initState() {
@@ -67,12 +92,22 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
         existing.transaction.amountCents,
         currency,
       );
+      _mode =
+          TransactionType.fromStorageKey(existing.transaction.entryType) ==
+              TransactionType.income
+          ? QuickAddMode.income
+          : QuickAddMode.expense;
       _selectedCategoryId = existing.transaction.categoryId;
       _userManuallyPicked = true;
       _noteController.text = existing.transaction.note;
       _occurredAt = existing.transaction.occurredAt;
     } else {
-      _occurredAt = DateTime.now();
+      _mode = widget.initialMode;
+      final now = DateTime.now();
+      final initDay = widget.initialDate;
+      _occurredAt = initDay != null
+          ? DateTime(initDay.year, initDay.month, initDay.day, now.hour, now.minute)
+          : now;
     }
     _loadRecentNotes();
   }
@@ -94,7 +129,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   }
 
   void _onNoteChanged(String value) {
-    if (_userManuallyPicked || _isJarSelected) return;
+    if (_userManuallyPicked || _mode != QuickAddMode.expense) return;
     _recallDebounce?.cancel();
     _recallDebounce = Timer(const Duration(milliseconds: 220), () async {
       final recalledId = await ref
@@ -103,7 +138,6 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       if (!mounted || recalledId == null || _userManuallyPicked) return;
       setState(() {
         _selectedCategoryId = recalledId;
-        _selectedJarId = null;
         _autoRecalled = true;
       });
     });
@@ -141,6 +175,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     final diff = today.difference(selectedDay).inDays;
     if (diff == 0) return 'Today';
     if (diff == 1) return 'Yesterday';
+    if (diff == -1) return 'Tomorrow';
     return _dateLabel.format(selectedDay);
   }
 
@@ -156,8 +191,9 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     );
     if (amountCents <= 0) return;
 
-    if (_isJarSelected) {
-      final jarId = _selectedJarId!;
+    if (_mode == QuickAddMode.save && !_isEditing) {
+      final jarId = _selectedJarId ?? (jars.isNotEmpty ? jars.first.id : null);
+      if (jarId == null) return;
       KeepJar? targetJar;
       for (final j in jars) {
         if (j.id == jarId) {
@@ -178,7 +214,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Added ${MoneyFormatter.format(amountCents, currency)} to ${targetJar.name}!',
+              'Saved ${MoneyFormatter.format(amountCents, currency)} to ${targetJar.name}!',
             ),
           ),
         );
@@ -188,28 +224,53 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       return;
     }
 
-    final categoryId =
-        _selectedCategoryId ??
-        (categories.isNotEmpty ? categories.first.id : null);
+    // Expense or Income transaction.
+    final entryType = _mode == QuickAddMode.income
+        ? TransactionType.income
+        : TransactionType.expense;
+
+    int? categoryId;
+    if (entryType == TransactionType.income) {
+      // Attach income to "Other" category if present, else first active category.
+      Category? otherCat;
+      for (final c in categories) {
+        if (c.name.toLowerCase() == 'other') {
+          otherCat = c;
+          break;
+        }
+      }
+      categoryId =
+          otherCat?.id ?? (categories.isNotEmpty ? categories.first.id : null);
+    } else {
+      categoryId =
+          _selectedCategoryId ??
+          (categories.isNotEmpty ? categories.first.id : null);
+    }
     if (categoryId == null) return;
 
     setState(() => _isSaving = true);
     try {
       final db = ref.read(databaseProvider);
+      final noteText = _noteController.text.trim().isEmpty &&
+              entryType == TransactionType.income
+          ? 'Income'
+          : _noteController.text;
       if (_isEditing) {
         await db.updateTransaction(
           id: widget.existing!.transaction.id,
           categoryId: categoryId,
           amountCents: amountCents,
           occurredAt: _occurredAt,
-          note: _noteController.text,
+          note: noteText,
+          entryType: entryType,
         );
       } else {
         await db.addTransaction(
           categoryId: categoryId,
           amountCents: amountCents,
           occurredAt: _occurredAt,
-          note: _noteController.text,
+          note: noteText,
+          entryType: entryType,
         );
       }
       if (mounted) Navigator.of(context).pop();
@@ -243,20 +304,19 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     final jars = ref.watch(jarsStreamProvider).value ?? const [];
     final snapshot = ref.watch(dashboardSnapshotProvider).value;
 
+    final effectiveJarId =
+        _selectedJarId ?? (jars.isNotEmpty ? jars.first.id : null);
     KeepJar? selectedJar;
-    if (_isJarSelected) {
-      for (final j in jars) {
-        if (j.id == _selectedJarId) {
-          selectedJar = j;
-          break;
-        }
+    for (final j in jars) {
+      if (j.id == effectiveJarId) {
+        selectedJar = j;
+        break;
       }
     }
 
-    final effectiveCategoryId = _isJarSelected
-        ? null
-        : (_selectedCategoryId ??
-              (categories.isNotEmpty ? categories.first.id : null));
+    final effectiveCategoryId =
+        _selectedCategoryId ??
+        (categories.isNotEmpty ? categories.first.id : null);
     Category? selectedCategory;
     for (final cat in categories) {
       if (cat.id == effectiveCategoryId) {
@@ -271,14 +331,18 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     );
     final canSave =
         amountCents > 0 &&
-        (_isJarSelected
-            ? selectedJar != null
-            : effectiveCategoryId != null) &&
+        switch (_mode) {
+          QuickAddMode.save => selectedJar != null,
+          QuickAddMode.income => categories.isNotEmpty,
+          QuickAddMode.expense => effectiveCategoryId != null,
+        } &&
         !_isSaving;
 
-    // Live budget impact warning while typing a spend.
+    // Live over-budget warning when typing an expense.
     CategoryProgressItem? selectedProgress;
-    if (snapshot != null && effectiveCategoryId != null && !_isJarSelected) {
+    if (snapshot != null &&
+        effectiveCategoryId != null &&
+        _mode == QuickAddMode.expense) {
       for (final item in snapshot.allCategoryProgress) {
         if (item.category.id == effectiveCategoryId) {
           selectedProgress = item;
@@ -286,12 +350,19 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
         }
       }
     }
-    final existingOffset = _isEditing
+    final existingOffset =
+        (_isEditing &&
+            TransactionType.fromStorageKey(
+                  widget.existing!.transaction.entryType,
+                ) ==
+                TransactionType.expense)
         ? widget.existing!.transaction.amountCents
         : 0;
     final netAddedCents = amountCents - existingOffset;
     final PurchaseCheckResult? liveImpact =
-        (!_isJarSelected && snapshot != null && netAddedCents > 0)
+        (_mode == QuickAddMode.expense &&
+            snapshot != null &&
+            netAddedCents > 0)
         ? CycleCalculator.evaluatePurchase(
             summary: snapshot.summary,
             amountCents: netAddedCents,
@@ -307,77 +378,38 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
 
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    final saveLabel = amountCents <= 0
+    final String headerTitle = _isEditing
+        ? (_mode == QuickAddMode.income ? 'Edit income' : 'Edit expense')
+        : switch (_mode) {
+            QuickAddMode.expense => 'New expense',
+            QuickAddMode.income => 'New income',
+            QuickAddMode.save => 'Save to Keep Jar',
+          };
+
+    final Color amountAccent = switch (_mode) {
+      QuickAddMode.expense => theme.colorScheme.onSurface,
+      QuickAddMode.income => colors.positive,
+      QuickAddMode.save => theme.colorScheme.primary,
+    };
+
+    final String saveLabel = amountCents <= 0
         ? 'Enter an amount above'
-        : _isJarSelected && selectedJar != null
-        ? 'Save ${MoneyFormatter.format(amountCents, currency)} to ${selectedJar.name}'
-        : _isEditing
-        ? 'Update ${MoneyFormatter.format(amountCents, currency)}'
-        : selectedCategory != null
-        ? 'Save ${MoneyFormatter.format(amountCents, currency)} • ${selectedCategory.name}'
-        : 'Save ${MoneyFormatter.format(amountCents, currency)}';
-
-    // Build unified horizontal picker items: Keep Jars FIRST, then spending categories.
-    final pickerTiles = <Widget>[];
-    if (!_isEditing) {
-      if (jars.isEmpty) {
-        pickerTiles.add(
-          _QuickPickTile(
-            icon: Icons.savings_rounded,
-            label: 'Save to Jar',
-            badge: 'New',
-            color: colors.positive,
-            selected: false,
-            onTap: () async {
-              HapticFeedback.selectionClick();
-              await showJarEditorSheet(context);
-            },
-          ),
-        );
-      } else {
-        for (final jar in jars) {
-          final jarColor = CategoryCatalog.colorFor(jar.colorKey, brightness);
-          pickerTiles.add(
-            _QuickPickTile(
-              icon: CategoryCatalog.iconFor(jar.iconKey),
-              label: jar.name,
-              badge: 'Jar',
-              color: jarColor,
-              selected: _selectedJarId == jar.id,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  _selectedJarId = jar.id;
-                  _userManuallyPicked = true;
-                  _autoRecalled = false;
-                });
-              },
-            ),
-          );
-        }
-      }
-    }
-
-    for (final cat in categories) {
-      final catColor = CategoryCatalog.colorFor(cat.colorKey, brightness);
-      pickerTiles.add(
-        _QuickPickTile(
-          icon: CategoryCatalog.iconFor(cat.iconKey),
-          label: cat.name,
-          color: catColor,
-          selected: !_isJarSelected && cat.id == effectiveCategoryId,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() {
-              _selectedJarId = null;
-              _selectedCategoryId = cat.id;
-              _userManuallyPicked = true;
-              _autoRecalled = false;
-            });
-          },
-        ),
-      );
-    }
+        : switch (_mode) {
+            QuickAddMode.save =>
+              selectedJar != null
+                  ? 'Save ${MoneyFormatter.format(amountCents, currency)} to ${selectedJar.name}'
+                  : 'Create a Keep Jar first',
+            QuickAddMode.income =>
+              _isEditing
+                  ? 'Update +${MoneyFormatter.format(amountCents, currency)} income'
+                  : 'Add +${MoneyFormatter.format(amountCents, currency)} income',
+            QuickAddMode.expense =>
+              _isEditing
+                  ? 'Update ${MoneyFormatter.format(amountCents, currency)}'
+                  : selectedCategory != null
+                  ? 'Save ${MoneyFormatter.format(amountCents, currency)} • ${selectedCategory.name}'
+                  : 'Save ${MoneyFormatter.format(amountCents, currency)}',
+          };
 
     return SafeArea(
       top: false,
@@ -399,11 +431,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      _isEditing
-                          ? 'Edit spend'
-                          : _isJarSelected
-                          ? 'Save to Jar'
-                          : 'Add spend or save',
+                      headerTitle,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -412,7 +440,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                     ),
                   ),
                   const SizedBox(width: KeeprSpacing.xs),
-                  if (!_isJarSelected)
+                  if (_mode != QuickAddMode.save)
                     ActionChip(
                       avatar: const Icon(
                         Icons.calendar_today_rounded,
@@ -424,7 +452,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                   if (_isEditing) ...[
                     const SizedBox(width: KeeprSpacing.xxs),
                     IconButton(
-                      tooltip: 'Delete spend',
+                      tooltip: 'Delete entry',
                       onPressed: _isSaving ? null : _deleteExisting,
                       icon: Icon(
                         Icons.delete_outline_rounded,
@@ -433,6 +461,32 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                     ),
                   ],
                 ],
+              ),
+              const SizedBox(height: KeeprSpacing.sm),
+
+              // 3-way toggle: Expense | Income | Save
+              SegmentedButton<QuickAddMode>(
+                showSelectedIcon: false,
+                segments: [
+                  const ButtonSegment(
+                    value: QuickAddMode.expense,
+                    label: Text('Expense'),
+                  ),
+                  const ButtonSegment(
+                    value: QuickAddMode.income,
+                    label: Text('Income'),
+                  ),
+                  if (!_isEditing)
+                    const ButtonSegment(
+                      value: QuickAddMode.save,
+                      label: Text('Save'),
+                    ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (s) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _mode = s.first);
+                },
               ),
               const SizedBox(height: KeeprSpacing.md),
 
@@ -444,7 +498,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 keyboardType: TextInputType.numberWithOptions(
                   decimal: currency.supportsDecimals,
                 ),
-                textInputAction: _isJarSelected
+                textInputAction: _mode == QuickAddMode.save
                     ? TextInputAction.done
                     : TextInputAction.next,
                 onSubmitted: (_) {
@@ -458,11 +512,14 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 style: theme.textTheme.headlineMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.6,
+                  color: amountAccent,
                 ),
                 decoration: InputDecoration(
-                  labelText: _isJarSelected
-                      ? 'Amount to save'
-                      : 'How much did you spend?',
+                  labelText: switch (_mode) {
+                    QuickAddMode.expense => 'How much did you spend?',
+                    QuickAddMode.income => 'How much did you receive?',
+                    QuickAddMode.save => 'Amount to save in jar',
+                  },
                   prefixText: '${currency.symbol} ',
                   hintText: currency.supportsDecimals ? '0.00' : '0',
                   suffixIcon: _amountController.text.isNotEmpty
@@ -517,51 +574,162 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               ],
               const SizedBox(height: KeeprSpacing.md),
 
-              // Unified Category + Keep Jars picker (Jars shown FIRST!)
-              Row(
-                children: [
-                  Text(
-                    'Pick a category',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colors.textMuted,
-                      fontWeight: FontWeight.w600,
+              // Mode-specific picker
+              if (_mode == QuickAddMode.save) ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Pick a Keep Jar',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  if (_autoRecalled) ...[
-                    const SizedBox(width: KeeprSpacing.xs),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: KeeprSpacing.xs,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.positiveContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'Auto-picked',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.positive,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                    TextButton.icon(
+                      onPressed: () => showJarEditorSheet(context),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('New jar'),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: KeeprSpacing.xs),
-              SizedBox(
-                height: 82,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: pickerTiles.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(width: KeeprSpacing.xs),
-                  itemBuilder: (_, index) => pickerTiles[index],
                 ),
-              ),
-
-              if (!_isJarSelected) ...[
+                if (jars.isEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () => showJarEditorSheet(context),
+                    icon: const Icon(Icons.savings_rounded),
+                    label: const Text('Create your first Keep Jar'),
+                  )
+                else
+                  SizedBox(
+                    height: 82,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: jars.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(width: KeeprSpacing.xs),
+                      itemBuilder: (context, index) {
+                        final jar = jars[index];
+                        final jarColor = CategoryCatalog.colorFor(
+                          jar.colorKey,
+                          brightness,
+                        );
+                        return _QuickPickTile(
+                          icon: CategoryCatalog.iconFor(jar.iconKey),
+                          label: jar.name,
+                          badge: 'Jar',
+                          color: jarColor,
+                          selected: jar.id == effectiveJarId,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _selectedJarId = jar.id);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ] else if (_mode == QuickAddMode.income) ...[
+                Text(
+                  'Source (optional)',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colors.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                Wrap(
+                  spacing: KeeprSpacing.xs,
+                  runSpacing: KeeprSpacing.xs,
+                  children: [
+                    for (final source in _incomeSources)
+                      ChoiceChip(
+                        label: Text(source),
+                        selected: _noteController.text.trim() == source,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _noteController.text = source);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: KeeprSpacing.sm),
+                TextField(
+                  controller: _noteController,
+                  onChanged: (_) => setState(() {}),
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) {
+                    if (canSave) _save(categories, jars, currency);
+                  },
+                  decoration: const InputDecoration(
+                    hintText: 'Note (e.g. Payday, Freelance, Refund)',
+                    prefixIcon: Icon(Icons.edit_note_rounded, size: 20),
+                    isDense: true,
+                  ),
+                ),
+              ] else ...[
+                // Expense mode: Category picker (with quick Save-to-Jar shortcut first if not editing)
+                Row(
+                  children: [
+                    Text(
+                      'Pick a category',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (_autoRecalled) ...[
+                      const SizedBox(width: KeeprSpacing.xs),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: KeeprSpacing.xs,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.positiveContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'Auto-picked',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.positive,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                SizedBox(
+                  height: 82,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: categories.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(width: KeeprSpacing.xs),
+                    itemBuilder: (context, index) {
+                      final cat = categories[index];
+                      final catColor = CategoryCatalog.colorFor(
+                        cat.colorKey,
+                        brightness,
+                      );
+                      return _QuickPickTile(
+                        icon: CategoryCatalog.iconFor(cat.iconKey),
+                        label: cat.name,
+                        color: catColor,
+                        selected: cat.id == effectiveCategoryId,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedCategoryId = cat.id;
+                            _userManuallyPicked = true;
+                            _autoRecalled = false;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
                 const SizedBox(height: KeeprSpacing.md),
                 TextField(
                   controller: _noteController,
@@ -595,7 +763,6 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                             HapticFeedback.selectionClick();
                             _noteController.text = item.note;
                             setState(() {
-                              _selectedJarId = null;
                               _selectedCategoryId = item.categoryId;
                               _autoRecalled = true;
                             });
@@ -682,7 +849,11 @@ class _QuickPickTile extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: selected || badge != null ? color : colors.textMuted, size: 22),
+                Icon(
+                  icon,
+                  color: selected || badge != null ? color : colors.textMuted,
+                  size: 22,
+                ),
                 if (badge != null) ...[
                   const SizedBox(width: 4),
                   Container(

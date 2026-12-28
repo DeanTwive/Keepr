@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/models/budget_cycle.dart';
 import '../../../core/models/currency_info.dart';
+import '../../../core/models/income_schedule.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/widgets/keepr_widgets.dart';
 import '../../dashboard/presentation/budget_check_sheet.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
-import '../../jars/presentation/jar_dialogs.dart';
+import '../../settings/presentation/income_schedule_sheet.dart';
 import 'rebalance_sheet.dart';
 
 /// Budgets & Fixed Recurring Bills setup screen.
@@ -24,7 +26,11 @@ class BudgetsScreen extends ConsumerWidget {
     final hideBalances = ref.watch(hideBalancesProvider);
     final activeCycle = ref.watch(activeCycleProvider);
     final snapshotAsync = ref.watch(dashboardSnapshotProvider);
-    final jars = ref.watch(jarsStreamProvider).value ?? const <KeepJar>[];
+    final incomeSchedule = IncomeSchedule.fromStorage(
+      typeKey: profile?.incomeScheduleType,
+      daysCsv: profile?.incomeScheduleDays,
+      fallbackDay: profile?.paydayDayOfMonth ?? 1,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -151,6 +157,22 @@ class BudgetsScreen extends ConsumerWidget {
                                         ),
                                   ),
                                 ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: hideBalances
+                                  ? 'Show balances'
+                                  : 'Hide balances',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => ref
+                                  .read(databaseProvider)
+                                  .toggleHideBalances(),
+                              icon: Icon(
+                                hideBalances
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 20,
+                                color: context.keeprColors.textMuted,
                               ),
                             ),
                             const Icon(Icons.edit_outlined, size: 20),
@@ -336,11 +358,45 @@ class BudgetsScreen extends ConsumerWidget {
               ),
               const SizedBox(height: KeeprSpacing.md),
 
-              // 2. Compact Jar Budgets row right below wallet, above Fixed recurring bills
-              _CompactJarBudgetsStrip(
-                jars: jars,
-                currency: currency,
-                hideBalances: hideBalances,
+              // 2. Compact Income / Payday schedule card right below wallet
+              Card(
+                child: ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: KeeprSpacing.md,
+                    vertical: KeeprSpacing.xxs,
+                  ),
+                  leading: CircleAvatar(
+                    radius: 18,
+                    backgroundColor: context.keeprColors.positiveContainer,
+                    child: Icon(
+                      Icons.event_repeat_rounded,
+                      color: context.keeprColors.positive,
+                      size: 18,
+                    ),
+                  ),
+                  title: Text(
+                    'Payday: ${incomeSchedule.describe()}',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    incomeSchedule.nextPaydaySummary(DateTime.now()),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: context.keeprColors.textMuted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showIncomeScheduleSheet(
+                    context,
+                    initial: incomeSchedule,
+                  ),
+                ),
               ),
               const SizedBox(height: KeeprSpacing.xl),
 
@@ -377,6 +433,8 @@ class BudgetsScreen extends ConsumerWidget {
                   hideBalances: hideBalances,
                   onEdit: (cat) =>
                       _showCategoryEditor(context, ref, existing: cat),
+                  onQuickPayBill: (item) =>
+                      _quickPayBill(context, ref, item, currency),
                 ),
               const SizedBox(height: KeeprSpacing.xl),
 
@@ -503,6 +561,33 @@ class BudgetsScreen extends ConsumerWidget {
     controller.dispose();
   }
 
+  Future<void> _quickPayBill(
+    BuildContext context,
+    WidgetRef ref,
+    CategoryProgressItem item,
+    CurrencyInfo currency,
+  ) async {
+    final amountToPay = item.remainingCents > 0
+        ? item.remainingCents
+        : item.category.budgetLimitCents;
+    if (amountToPay <= 0) return;
+
+    await ref.read(databaseProvider).addTransaction(
+          categoryId: item.category.id,
+          amountCents: amountToPay,
+          occurredAt: DateTime.now(),
+          note: item.category.name,
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Paid ${item.category.name} (${MoneyFormatter.format(amountToPay, currency)}).',
+        ),
+      ),
+    );
+  }
+
   Future<void> _showCategoryEditor(
     BuildContext context,
     WidgetRef ref, {
@@ -521,129 +606,6 @@ class BudgetsScreen extends ConsumerWidget {
   }
 }
 
-class _CompactJarBudgetsStrip extends StatelessWidget {
-  const _CompactJarBudgetsStrip({
-    required this.jars,
-    required this.currency,
-    required this.hideBalances,
-  });
-
-  final List<KeepJar> jars;
-  final CurrencyInfo currency;
-  final bool hideBalances;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = context.keeprColors;
-    final brightness = theme.brightness;
-
-    if (jars.isEmpty) {
-      return Card(
-        child: ListTile(
-          dense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: KeeprSpacing.md,
-            vertical: KeeprSpacing.xxs,
-          ),
-          leading: CircleAvatar(
-            radius: 18,
-            backgroundColor: colors.positiveContainer,
-            child: Icon(
-              Icons.savings_rounded,
-              color: colors.positive,
-              size: 18,
-            ),
-          ),
-          title: Text(
-            'Jar budgets',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          subtitle: Text(
-            'Create a jar in the Jars tab to set a budget for it',
-            style: theme.textTheme.bodySmall?.copyWith(color: colors.textMuted),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: jars.length,
-        separatorBuilder: (_, _) => Divider(
-          height: 1,
-          indent: KeeprSpacing.md,
-          endIndent: KeeprSpacing.md,
-          color: colors.borderSubtle,
-        ),
-        itemBuilder: (context, index) {
-          final jar = jars[index];
-          final accent = CategoryCatalog.colorFor(jar.colorKey, brightness);
-          final ownCycle = BudgetCycle.fromStorageKey(jar.budgetCycle);
-          final hasBudget = jar.budgetLimitCents > 0;
-
-          return ListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: KeeprSpacing.md,
-              vertical: KeeprSpacing.xxs,
-            ),
-            leading: CircleAvatar(
-              radius: 18,
-              backgroundColor: CategoryCatalog.containerColorFor(
-                jar.colorKey,
-                brightness,
-              ),
-              child: Icon(
-                CategoryCatalog.iconFor(jar.iconKey),
-                color: accent,
-                size: 18,
-              ),
-            ),
-            title: Text(
-              jar.name,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            subtitle: Text(
-              hasBudget
-                  ? '${MoneyFormatter.format(jar.budgetLimitCents, currency, hideBalance: hideBalances)} / ${ownCycle.label.toLowerCase()} • Set aside'
-                  : 'No jar budget set',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.textMuted,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: FilledButton.tonal(
-              onPressed: () =>
-                  showJarBudgetSheet(context, jars: jars, initialJar: jar),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(48, 36),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: KeeprSpacing.sm,
-                ),
-              ),
-              child: Text(hasBudget ? 'Edit budget' : 'Set budget'),
-            ),
-            onTap: () =>
-                showJarBudgetSheet(context, jars: jars, initialJar: jar),
-          );
-        },
-      ),
-    );
-  }
-}
-
 class _BudgetCategoryCardList extends StatelessWidget {
   const _BudgetCategoryCardList({
     required this.items,
@@ -652,7 +614,10 @@ class _BudgetCategoryCardList extends StatelessWidget {
     required this.currency,
     required this.hideBalances,
     required this.onEdit,
+    this.onQuickPayBill,
   });
+
+  static final DateFormat _shortDate = DateFormat('MMM d');
 
   final List<CategoryProgressItem> items;
   final List<CategoryProgressItem> allProgress;
@@ -660,6 +625,7 @@ class _BudgetCategoryCardList extends StatelessWidget {
   final CurrencyInfo currency;
   final bool hideBalances;
   final ValueChanged<Category> onEdit;
+  final ValueChanged<CategoryProgressItem>? onQuickPayBill;
 
   @override
   Widget build(BuildContext context) {
@@ -683,16 +649,26 @@ class _BudgetCategoryCardList extends StatelessWidget {
           final catColor = CategoryCatalog.colorFor(cat.colorKey, brightness);
           final ownCycle = BudgetCycle.fromStorageKey(cat.budgetCycle);
 
+          final isOnceBill = cat.isRecurring && ownCycle == BudgetCycle.once;
           final subtitleParts = <String>[
             if (cat.budgetLimitCents > 0)
-              '${MoneyFormatter.format(cat.budgetLimitCents, currency, hideBalance: hideBalances)} / ${ownCycle.label.toLowerCase()}'
+              isOnceBill
+                  ? '${MoneyFormatter.format(cat.budgetLimitCents, currency, hideBalance: hideBalances)} • Once'
+                  : '${MoneyFormatter.format(cat.budgetLimitCents, currency, hideBalance: hideBalances)} / ${ownCycle.label.toLowerCase()}'
             else
               'No limit set',
-            if (cat.isRecurring && cat.dueDayOfMonth != null)
+            if (isOnceBill && cat.oneTimeDueDate != null)
+              'Due ${_shortDate.format(cat.oneTimeDueDate!)}'
+            else if (cat.isRecurring && cat.dueDayOfMonth != null)
               'Due day ${cat.dueDayOfMonth}',
             if (cat.isWatchlisted) 'Watchlist',
             if (cat.rolloverEnabled) 'Rollover',
           ];
+          final canQuickPay =
+              onQuickPayBill != null &&
+              cat.isRecurring &&
+              cat.budgetLimitCents > 0 &&
+              item.remainingCents > 0;
 
           return InkWell(
             onTap: () => onEdit(cat),
@@ -751,6 +727,17 @@ class _BudgetCategoryCardList extends StatelessWidget {
                             visualDensity: VisualDensity.compact,
                           ),
                           child: const Text('Cover'),
+                        )
+                      else if (canQuickPay)
+                        FilledButton.tonal(
+                          onPressed: () => onQuickPayBill!(item),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 34),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: KeeprSpacing.sm,
+                            ),
+                          ),
+                          child: const Text('Pay'),
                         )
                       else
                         Icon(
@@ -833,9 +820,12 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
   late BudgetCycle _budgetCycle;
   late bool _isRecurring;
   late int _dueDay;
+  late DateTime _oneTimeDueDate;
   late bool _isWatchlisted;
   late bool _rolloverEnabled;
   bool _isSaving = false;
+
+  static final DateFormat _onceDateFormat = DateFormat('MMM d, yyyy');
 
   bool get _isEditing => widget.existing != null;
 
@@ -855,6 +845,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
       _budgetCycle = BudgetCycle.fromStorageKey(existing.budgetCycle);
       _isRecurring = existing.isRecurring;
       _dueDay = existing.dueDayOfMonth ?? 1;
+      _oneTimeDueDate = existing.oneTimeDueDate ?? DateTime.now();
       _isWatchlisted = existing.isWatchlisted;
       _rolloverEnabled = existing.rolloverEnabled;
     } else {
@@ -862,7 +853,8 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
       _colorKey = widget.defaultRecurring ? 'amber' : 'sage';
       _budgetCycle = BudgetCycle.monthly;
       _isRecurring = widget.defaultRecurring;
-      _dueDay = 1;
+      _dueDay = DateTime.now().day;
+      _oneTimeDueDate = DateTime.now();
       _isWatchlisted = false;
       _rolloverEnabled = false;
     }
@@ -887,6 +879,11 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
       );
       final db = ref.read(databaseProvider);
 
+      final effectiveCycle =
+          !_isRecurring && _budgetCycle == BudgetCycle.once
+          ? BudgetCycle.monthly
+          : _budgetCycle;
+
       if (_isEditing) {
         await db.updateCategory(
           id: widget.existing!.id,
@@ -894,9 +891,14 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
           iconKey: _iconKey,
           colorKey: _colorKey,
           budgetLimitCents: limitCents,
-          budgetCycle: _budgetCycle,
+          budgetCycle: effectiveCycle,
           isRecurring: _isRecurring,
-          dueDayOfMonth: _isRecurring ? _dueDay : null,
+          dueDayOfMonth:
+              _isRecurring && effectiveCycle != BudgetCycle.once ? _dueDay : null,
+          oneTimeDueDate:
+              _isRecurring && effectiveCycle == BudgetCycle.once
+              ? _oneTimeDueDate
+              : null,
           isWatchlisted: _isWatchlisted,
           rolloverEnabled: _rolloverEnabled,
         );
@@ -906,9 +908,14 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
           iconKey: _iconKey,
           colorKey: _colorKey,
           budgetLimitCents: limitCents,
-          budgetCycle: _budgetCycle,
+          budgetCycle: effectiveCycle,
           isRecurring: _isRecurring,
-          dueDayOfMonth: _isRecurring ? _dueDay : null,
+          dueDayOfMonth:
+              _isRecurring && effectiveCycle != BudgetCycle.once ? _dueDay : null,
+          oneTimeDueDate:
+              _isRecurring && effectiveCycle == BudgetCycle.once
+              ? _oneTimeDueDate
+              : null,
           isWatchlisted: _isWatchlisted,
           rolloverEnabled: _rolloverEnabled,
         );
@@ -1014,7 +1021,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
             ),
             const SizedBox(height: KeeprSpacing.md),
             Text(
-              'Limit cycle',
+              _isRecurring ? 'Frequency' : 'Limit cycle',
               style: theme.textTheme.labelLarge?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -1022,18 +1029,112 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
             const SizedBox(height: KeeprSpacing.xs),
             SegmentedButton<BudgetCycle>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: BudgetCycle.daily, label: Text('Daily')),
-                ButtonSegment(value: BudgetCycle.weekly, label: Text('Weekly')),
-                ButtonSegment(
+              segments: [
+                if (_isRecurring)
+                  const ButtonSegment(
+                    value: BudgetCycle.once,
+                    label: Text('Once'),
+                  ),
+                const ButtonSegment(
+                  value: BudgetCycle.daily,
+                  label: Text('Daily'),
+                ),
+                const ButtonSegment(
+                  value: BudgetCycle.weekly,
+                  label: Text('Weekly'),
+                ),
+                const ButtonSegment(
                   value: BudgetCycle.monthly,
                   label: Text('Monthly'),
                 ),
               ],
-              selected: {_budgetCycle},
+              selected: {
+                if (!_isRecurring && _budgetCycle == BudgetCycle.once)
+                  BudgetCycle.monthly
+                else
+                  _budgetCycle,
+              },
               onSelectionChanged: (s) =>
                   setState(() => _budgetCycle = s.first),
             ),
+            if (_isRecurring && _budgetCycle == BudgetCycle.once) ...[
+              const SizedBox(height: KeeprSpacing.md),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: KeeprSpacing.md,
+                  vertical: KeeprSpacing.xxs,
+                ),
+                tileColor: colors.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const Icon(Icons.event_rounded),
+                title: const Text('Due on'),
+                subtitle: Text(_onceDateFormat.format(_oneTimeDueDate)),
+                trailing: const Text('Change'),
+                onTap: () async {
+                  final now = DateTime.now();
+                  final picked = await showDatePicker(
+                    context: context,
+                    initialDate: _oneTimeDueDate,
+                    firstDate: DateTime(now.year - 2),
+                    lastDate: DateTime(now.year + 10),
+                  );
+                  if (picked != null && mounted) {
+                    setState(() => _oneTimeDueDate = picked);
+                  }
+                },
+              ),
+              const SizedBox(height: KeeprSpacing.xs),
+              Text(
+                'Just once, on ${_onceDateFormat.format(_oneTimeDueDate)}. Reserved from your budget for that cycle, and clears once paid.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textMuted,
+                ),
+              ),
+            ] else if (_isRecurring && _budgetCycle == BudgetCycle.monthly) ...[
+              const SizedBox(height: KeeprSpacing.md),
+              Text(
+                'Day of month',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: KeeprSpacing.xs),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (var d = 1; d <= 31; d++)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(() => _dueDay = d),
+                      child: Container(
+                        width: 40,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: _dueDay == d
+                              ? theme.colorScheme.primary
+                              : colors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '$d',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: _dueDay == d
+                                ? theme.colorScheme.onPrimary
+                                : theme.colorScheme.onSurface,
+                            fontWeight: _dueDay == d
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: KeeprSpacing.md),
 
             // Icon selector
@@ -1120,36 +1221,18 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
             // Behavioral toggles
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Fixed recurring bill'),
+              title: const Text('Bill (reserved from Safe to Spend)'),
               subtitle: const Text(
-                'Auto-reserved from Safe to Spend before due date',
+                'Supports Once, Daily, Weekly, or Monthly due dates',
               ),
               value: _isRecurring,
-              onChanged: (v) => setState(() => _isRecurring = v),
+              onChanged: (v) => setState(() {
+                _isRecurring = v;
+                if (!v && _budgetCycle == BudgetCycle.once) {
+                  _budgetCycle = BudgetCycle.monthly;
+                }
+              }),
             ),
-            if (_isRecurring) ...[
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Due day of month',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  DropdownButton<int>(
-                    value: _dueDay.clamp(1, 31),
-                    items: [
-                      for (var d = 1; d <= 31; d++)
-                        DropdownMenuItem(value: d, child: Text('Day $d')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _dueDay = v);
-                    },
-                  ),
-                ],
-              ),
-            ],
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
               title: const Text('Pin to Home Watchlist'),

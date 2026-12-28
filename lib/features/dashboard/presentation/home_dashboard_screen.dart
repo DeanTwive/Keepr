@@ -14,10 +14,14 @@ import '../../budgets/presentation/rebalance_sheet.dart';
 import '../../transactions/presentation/quick_add_sheet.dart';
 import '../providers/dashboard_providers.dart';
 import 'budget_check_sheet.dart';
+import 'spending_calendar_card.dart';
+
+enum _ActivityFilter { all, expenses, income }
 
 /// Home ("Keep Room") Dashboard with Daily | Weekly | Monthly cycle toggle,
-/// Safe-to-Spend hero card, category watchlist/progress, and recent activity.
-class HomeDashboardScreen extends ConsumerWidget {
+/// Safe-to-Spend hero card, interactive spending calendar, watchlist, and
+/// filterable recent activity.
+class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({
     super.key,
     required this.onOpenBudgetsTab,
@@ -26,7 +30,15 @@ class HomeDashboardScreen extends ConsumerWidget {
   final VoidCallback onOpenBudgetsTab;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeDashboardScreen> createState() =>
+      _HomeDashboardScreenState();
+}
+
+class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
+  _ActivityFilter _activityFilter = _ActivityFilter.all;
+
+  @override
+  Widget build(BuildContext context) {
     final profile = ref.watch(profileStreamProvider).value;
     final activeCycle = ref.watch(activeCycleProvider);
     final currency = ref.watch(currencyProvider);
@@ -58,18 +70,6 @@ class HomeDashboardScreen extends ConsumerWidget {
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: hideBalances ? 'Show balances' : 'Hide balances',
-            onPressed: () => ref.read(databaseProvider).toggleHideBalances(),
-            icon: Icon(
-              hideBalances
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-            ),
-          ),
-          const SizedBox(width: KeeprSpacing.xs),
-        ],
       ),
       body: snapshotAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -83,159 +83,204 @@ class HomeDashboardScreen extends ConsumerWidget {
             ),
           ),
         ),
-        data: (snapshot) => ListView(
-          padding: const EdgeInsets.fromLTRB(
-            KeeprSpacing.md,
-            KeeprSpacing.xs,
-            KeeprSpacing.md,
-            104,
-          ),
-          children: [
-            // Segmented cycle toggle: Daily | Weekly | Monthly
-            SegmentedButton<BudgetCycle>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: BudgetCycle.daily,
-                  label: Text('Daily'),
-                ),
-                ButtonSegment(
-                  value: BudgetCycle.weekly,
-                  label: Text('Weekly'),
-                ),
-                ButtonSegment(
-                  value: BudgetCycle.monthly,
-                  label: Text('Monthly'),
-                ),
-              ],
-              selected: {activeCycle},
-              onSelectionChanged: (selection) {
-                ref
-                    .read(selectedCycleOverrideProvider.notifier)
-                    .select(selection.first);
-              },
-            ),
-            const SizedBox(height: KeeprSpacing.md),
+        data: (snapshot) {
+          final filteredTransactions = snapshot.transactions.where((item) {
+            final type = TransactionType.fromStorageKey(
+              item.transaction.entryType,
+            );
+            return switch (_activityFilter) {
+              _ActivityFilter.all => true,
+              _ActivityFilter.expenses => type == TransactionType.expense,
+              _ActivityFilter.income => type == TransactionType.income,
+            };
+          }).toList(growable: false);
 
-            // Prominent Over-Budget Warning Banner (when spending or bills exceed budget)
-            if (snapshot.summary.isOverBudget ||
-                snapshot.summary.isPlannedOverBudget) ...[
-              OverBudgetWarningBanner(
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(
+              KeeprSpacing.md,
+              KeeprSpacing.xs,
+              KeeprSpacing.md,
+              104,
+            ),
+            children: [
+              // Segmented cycle toggle: Daily | Weekly | Monthly
+              SegmentedButton<BudgetCycle>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: BudgetCycle.daily,
+                    label: Text('Daily'),
+                  ),
+                  ButtonSegment(
+                    value: BudgetCycle.weekly,
+                    label: Text('Weekly'),
+                  ),
+                  ButtonSegment(
+                    value: BudgetCycle.monthly,
+                    label: Text('Monthly'),
+                  ),
+                ],
+                selected: {activeCycle},
+                onSelectionChanged: (selection) {
+                  ref
+                      .read(selectedCycleOverrideProvider.notifier)
+                      .select(selection.first);
+                },
+              ),
+              const SizedBox(height: KeeprSpacing.md),
+
+              // Prominent Over-Budget Warning Banner (when spending or bills exceed budget)
+              if (snapshot.summary.isOverBudget ||
+                  snapshot.summary.isPlannedOverBudget) ...[
+                OverBudgetWarningBanner(
+                  summary: snapshot.summary,
+                  cycle: activeCycle,
+                  currency: currency,
+                  hideBalances: hideBalances,
+                  actionLabel: 'Review budgets',
+                  onAction: widget.onOpenBudgetsTab,
+                ),
+                const SizedBox(height: KeeprSpacing.md),
+              ],
+
+              // Hero "Keep Room" Safe-to-Spend Card
+              _KeepRoomHeroCard(
                 summary: snapshot.summary,
                 cycle: activeCycle,
                 currency: currency,
                 hideBalances: hideBalances,
-                actionLabel: 'Review budgets',
-                onAction: onOpenBudgetsTab,
+                onToggleHideBalances: () =>
+                    ref.read(databaseProvider).toggleHideBalances(),
+                onOpenBudgets: widget.onOpenBudgetsTab,
+                onAddSpend: () => showQuickAddSheet(context),
+                onCheckBuy: () => showBudgetCheckSheet(
+                  context,
+                  onOpenBudgets: widget.onOpenBudgetsTab,
+                ),
               ),
-              const SizedBox(height: KeeprSpacing.md),
-            ],
+              const SizedBox(height: KeeprSpacing.lg),
 
-            // Hero "Keep Room" Safe-to-Spend Card
-            _KeepRoomHeroCard(
-              summary: snapshot.summary,
-              cycle: activeCycle,
-              currency: currency,
-              hideBalances: hideBalances,
-              onOpenBudgets: onOpenBudgetsTab,
-              onAddSpend: () => showQuickAddSheet(context),
-              onCheckBuy: () => showBudgetCheckSheet(
-                context,
-                onOpenBudgets: onOpenBudgetsTab,
-              ),
-            ),
-            const SizedBox(height: KeeprSpacing.xl),
+              // Interactive Spending Calendar (tap any day to add expense/income)
+              const SpendingCalendarCard(),
+              const SizedBox(height: KeeprSpacing.xl),
 
-            // Watchlist & Category Progress
-            if (snapshot.watchlist.isNotEmpty) ...[
+              // Watchlist & Category Progress
+              if (snapshot.watchlist.isNotEmpty) ...[
+                KeeprSectionHeader(
+                  title: 'Watchlist & categories',
+                  subtitle: 'Progress for ${activeCycle.periodNoun}',
+                  trailing: TextButton(
+                    onPressed: widget.onOpenBudgetsTab,
+                    child: const Text('All budgets'),
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: KeeprSpacing.xs,
+                    ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < snapshot.watchlist.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              indent: KeeprSpacing.md,
+                              endIndent: KeeprSpacing.md,
+                              color: context.keeprColors.borderSubtle,
+                            ),
+                          _CategoryProgressRow(
+                            item: snapshot.watchlist[i],
+                            currency: currency,
+                            hideBalances: hideBalances,
+                            onCoverTap: () => showRebalanceSheet(
+                              context,
+                              targetItem: snapshot.watchlist[i],
+                              allProgress: snapshot.allCategoryProgress,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.xl),
+              ],
+
+              // Recent Transactions for active cycle with All | Expenses | Income filter
               KeeprSectionHeader(
-                title: 'Watchlist & categories',
-                subtitle: 'Progress for ${activeCycle.periodNoun}',
-                trailing: TextButton(
-                  onPressed: onOpenBudgetsTab,
-                  child: const Text('All budgets'),
+                title: 'Recent activity',
+                subtitle:
+                    '${filteredTransactions.length} logged ${activeCycle.periodNoun}',
+                trailing: TextButton.icon(
+                  onPressed: () => showQuickAddSheet(context),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add'),
                 ),
               ),
               const SizedBox(height: KeeprSpacing.xs),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: KeeprSpacing.xs,
+              Wrap(
+                spacing: KeeprSpacing.xs,
+                children: [
+                  ChoiceChip(
+                    label: const Text('All'),
+                    selected: _activityFilter == _ActivityFilter.all,
+                    onSelected: (_) =>
+                        setState(() => _activityFilter = _ActivityFilter.all),
                   ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < snapshot.watchlist.length; i++) ...[
-                        if (i > 0)
-                          Divider(
-                            height: 1,
-                            indent: KeeprSpacing.md,
-                            endIndent: KeeprSpacing.md,
-                            color: context.keeprColors.borderSubtle,
-                          ),
-                        _CategoryProgressRow(
-                          item: snapshot.watchlist[i],
-                          currency: currency,
-                          hideBalances: hideBalances,
-                          onCoverTap: () => showRebalanceSheet(
-                            context,
-                            targetItem: snapshot.watchlist[i],
-                            allProgress: snapshot.allCategoryProgress,
-                          ),
-                        ),
-                      ],
-                    ],
+                  ChoiceChip(
+                    label: const Text('Expenses'),
+                    selected: _activityFilter == _ActivityFilter.expenses,
+                    onSelected: (_) => setState(
+                      () => _activityFilter = _ActivityFilter.expenses,
+                    ),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Income'),
+                    selected: _activityFilter == _ActivityFilter.income,
+                    onSelected: (_) => setState(
+                      () => _activityFilter = _ActivityFilter.income,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: KeeprSpacing.xs),
+              if (filteredTransactions.isEmpty)
+                KeeprEmptyState(
+                  icon: Icons.spa_rounded,
+                  title: 'Nothing logged ${activeCycle.periodNoun}',
+                  message:
+                      'Tap any day on the calendar or tap the + button to log an expense or income.',
+                  actionLabel: 'Add your first entry',
+                  onAction: () => showQuickAddSheet(context),
+                )
+              else
+                Card(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: filteredTransactions.length,
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      indent: KeeprSpacing.md,
+                      endIndent: KeeprSpacing.md,
+                      color: context.keeprColors.borderSubtle,
+                    ),
+                    itemBuilder: (context, index) {
+                      final item = filteredTransactions[index];
+                      return _TransactionRow(
+                        item: item,
+                        currency: currency,
+                        hideBalances: hideBalances,
+                        onTap: () => showQuickAddSheet(context, existing: item),
+                      );
+                    },
                   ),
                 ),
-              ),
-              const SizedBox(height: KeeprSpacing.xl),
             ],
-
-            // Recent Transactions for active cycle
-            KeeprSectionHeader(
-              title: 'Recent activity',
-              subtitle:
-                  '${snapshot.transactions.length} logged ${activeCycle.periodNoun}',
-              trailing: TextButton.icon(
-                onPressed: () => showQuickAddSheet(context),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Add spend'),
-              ),
-            ),
-            const SizedBox(height: KeeprSpacing.xs),
-            if (snapshot.transactions.isEmpty)
-              KeeprEmptyState(
-                icon: Icons.spa_rounded,
-                title: 'No spending logged ${activeCycle.periodNoun}',
-                message:
-                    'Tap "Add spend" or the green + button anytime you buy something.',
-                actionLabel: 'Add your first spend',
-                onAction: () => showQuickAddSheet(context),
-              )
-            else
-              Card(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: snapshot.transactions.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 1,
-                    indent: KeeprSpacing.md,
-                    endIndent: KeeprSpacing.md,
-                    color: context.keeprColors.borderSubtle,
-                  ),
-                  itemBuilder: (context, index) {
-                    final item = snapshot.transactions[index];
-                    return _TransactionRow(
-                      item: item,
-                      currency: currency,
-                      hideBalances: hideBalances,
-                      onTap: () => showQuickAddSheet(context, existing: item),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -247,6 +292,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
     required this.cycle,
     required this.currency,
     required this.hideBalances,
+    required this.onToggleHideBalances,
     required this.onOpenBudgets,
     required this.onAddSpend,
     required this.onCheckBuy,
@@ -256,6 +302,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
   final BudgetCycle cycle;
   final CurrencyInfo currency;
   final bool hideBalances;
+  final VoidCallback onToggleHideBalances;
   final VoidCallback onOpenBudgets;
   final VoidCallback onAddSpend;
   final VoidCallback onCheckBuy;
@@ -271,24 +318,17 @@ class _KeepRoomHeroCard extends StatelessWidget {
         ? colors.softAlertContainer
         : colors.positiveContainer;
 
-    final leftPercent =
-        summary.hasBudgetConfigured && summary.totalBudgetCents > 0
-        ? ((summary.safeToSpendCents / summary.totalBudgetCents) * 100)
-              .round()
-              .clamp(0, 100)
+    final pool = summary.totalAvailablePoolCents;
+    final leftPercent = summary.hasBudgetConfigured && pool > 0
+        ? ((summary.safeToSpendCents / pool) * 100).round().clamp(0, 100)
         : 0;
 
-    final spentFraction =
-        summary.hasBudgetConfigured && summary.totalBudgetCents > 0
-        ? (summary.totalSpentCents / summary.totalBudgetCents).clamp(0.0, 1.0)
+    final spentFraction = summary.hasBudgetConfigured && pool > 0
+        ? (summary.totalSpentCents / pool).clamp(0.0, 1.0)
         : 0.0;
 
-    final reservedFraction =
-        summary.hasBudgetConfigured && summary.totalBudgetCents > 0
-        ? (summary.totalReservedCents / summary.totalBudgetCents).clamp(
-            0.0,
-            1.0 - spentFraction,
-          )
+    final reservedFraction = summary.hasBudgetConfigured && pool > 0
+        ? (summary.totalReservedCents / pool).clamp(0.0, 1.0 - spentFraction)
         : 0.0;
 
     return Card(
@@ -325,16 +365,34 @@ class _KeepRoomHeroCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (summary.hasBudgetConfigured && cycle != BudgetCycle.daily) ...[
-                  const SizedBox(width: KeeprSpacing.xs),
-                  Text(
-                    '${summary.daysRemaining}d left',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.textMuted,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (summary.hasBudgetConfigured &&
+                        cycle != BudgetCycle.daily) ...[
+                      Text(
+                        '${summary.daysRemaining}d left',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: KeeprSpacing.xxs),
+                    ],
+                    IconButton(
+                      tooltip: hideBalances ? 'Show balances' : 'Hide balances',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onToggleHideBalances,
+                      icon: Icon(
+                        hideBalances
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 20,
+                        color: colors.textMuted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ],
             ),
             const SizedBox(height: KeeprSpacing.md),
@@ -443,6 +501,19 @@ class _KeepRoomHeroCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (summary.totalIncomeCents > 0)
+                          Expanded(
+                            child: _HeroMetric(
+                              label: 'Income',
+                              value: MoneyFormatter.format(
+                                summary.totalIncomeCents,
+                                currency,
+                                hideBalance: hideBalances,
+                                showPlusSign: true,
+                              ),
+                              dotColor: colors.positive,
+                            ),
+                          ),
                         Expanded(
                           child: _HeroMetric(
                             label: 'Spent',
@@ -453,7 +524,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
                             ),
                             dotColor: isOver
                                 ? colors.softAlert
-                                : colors.positive,
+                                : theme.colorScheme.primary,
                           ),
                         ),
                         if (summary.upcomingRecurringReserveCents > 0)
@@ -829,10 +900,15 @@ class _TransactionRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.keeprColors;
     final brightness = theme.brightness;
-    final catColor = CategoryCatalog.colorFor(
-      item.category.colorKey,
-      brightness,
-    );
+    final isIncome =
+        TransactionType.fromStorageKey(item.transaction.entryType) ==
+        TransactionType.income;
+    final catColor = isIncome
+        ? colors.positive
+        : CategoryCatalog.colorFor(
+            item.category.colorKey,
+            brightness,
+          );
 
     final hasNote = item.transaction.note.trim().isNotEmpty;
 
@@ -842,18 +918,24 @@ class _TransactionRow extends StatelessWidget {
         vertical: KeeprSpacing.xxs,
       ),
       leading: CircleAvatar(
-        backgroundColor: CategoryCatalog.containerColorFor(
-          item.category.colorKey,
-          brightness,
-        ),
+        backgroundColor: isIncome
+            ? colors.positiveContainer
+            : CategoryCatalog.containerColorFor(
+                item.category.colorKey,
+                brightness,
+              ),
         child: Icon(
-          CategoryCatalog.iconFor(item.category.iconKey),
+          isIncome
+              ? Icons.south_west_rounded
+              : CategoryCatalog.iconFor(item.category.iconKey),
           color: catColor,
           size: 20,
         ),
       ),
       title: Text(
-        hasNote ? item.transaction.note : item.category.name,
+        hasNote
+            ? item.transaction.note
+            : (isIncome ? 'Income' : item.category.name),
         style: theme.textTheme.bodyMedium?.copyWith(
           fontWeight: FontWeight.w600,
         ),
@@ -862,7 +944,7 @@ class _TransactionRow extends StatelessWidget {
       ),
       subtitle: Text(
         hasNote
-            ? '${item.category.name} • ${_shortDateTime.format(item.transaction.occurredAt)}'
+            ? '${isIncome ? 'Income' : item.category.name} • ${_shortDateTime.format(item.transaction.occurredAt)}'
             : _shortDateTime.format(item.transaction.occurredAt),
         style: theme.textTheme.bodySmall?.copyWith(color: colors.textMuted),
         maxLines: 1,
@@ -870,12 +952,16 @@ class _TransactionRow extends StatelessWidget {
       ),
       trailing: Text(
         MoneyFormatter.format(
-          -item.transaction.amountCents,
+          isIncome
+              ? item.transaction.amountCents
+              : -item.transaction.amountCents,
           currency,
           hideBalance: hideBalances,
+          showPlusSign: isIncome,
         ),
         style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w700,
+          color: isIncome ? colors.positive : null,
         ),
       ),
       onTap: onTap,
