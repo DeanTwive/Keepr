@@ -1,7 +1,7 @@
 name: keepr
 description: "Calm, offline-first personal budgeting app."
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.5.0+5
 
 environment:
   sdk: ^3.11.5
@@ -12,7 +12,10 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.3.2
+  image_picker: ^1.2.4
   intl: ^0.20.3
+  path: ^1.9.1
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

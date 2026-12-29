@@ -65,6 +65,63 @@ class KeeprSemanticColors extends ThemeExtension<KeeprSemanticColors> {
     textMuted: Color(0xFFA6B4AC),
   );
 
+  /// Derives a cohesive, WCAG-AA safe tonal surface palette from any [seedColor]
+  /// while keeping financial signals (positive, warning, softAlert) hue-invariant.
+  static KeeprSemanticColors fromSeed(Color seedColor, Brightness brightness) {
+    final tint = KeeprTheme.normalizedTint(seedColor, brightness);
+    if (brightness == Brightness.light) {
+      return KeeprSemanticColors(
+        positive: light.positive,
+        positiveContainer: light.positiveContainer,
+        warning: light.warning,
+        warningContainer: light.warningContainer,
+        softAlert: light.softAlert,
+        softAlertContainer: light.softAlertContainer,
+        surfaceElevated: Color.alphaBlend(
+          tint.withValues(alpha: 0.025),
+          const Color(0xFFFFFFFF),
+        ),
+        surfaceSubtle: Color.alphaBlend(
+          tint.withValues(alpha: 0.13),
+          const Color(0xFFF3F2EE),
+        ),
+        borderSubtle: Color.alphaBlend(
+          tint.withValues(alpha: 0.19),
+          const Color(0xFFE5E3DC),
+        ),
+        textMuted: Color.alphaBlend(
+          tint.withValues(alpha: 0.16),
+          const Color(0xFF4F5552),
+        ),
+      );
+    }
+
+    return KeeprSemanticColors(
+      positive: dark.positive,
+      positiveContainer: dark.positiveContainer,
+      warning: dark.warning,
+      warningContainer: dark.warningContainer,
+      softAlert: dark.softAlert,
+      softAlertContainer: dark.softAlertContainer,
+      surfaceElevated: Color.alphaBlend(
+        tint.withValues(alpha: 0.13),
+        const Color(0xFF191C1E),
+      ),
+      surfaceSubtle: Color.alphaBlend(
+        tint.withValues(alpha: 0.17),
+        const Color(0xFF212528),
+      ),
+      borderSubtle: Color.alphaBlend(
+        tint.withValues(alpha: 0.24),
+        const Color(0xFF2D3337),
+      ),
+      textMuted: Color.alphaBlend(
+        tint.withValues(alpha: 0.14),
+        const Color(0xFFA7B0AC),
+      ),
+    );
+  }
+
   @override
   KeeprSemanticColors copyWith({
     Color? positive,
@@ -136,7 +193,7 @@ class KeeprThemePreset {
 }
 
 /// Calm, minimalist Material 3 theme for keepr (light + first-class dark mode)
-/// with customizable accent color defaulting to signature keepr sage green.
+/// with cohesive whole-page custom color theming defaulting to signature sage green.
 abstract final class KeeprTheme {
   static const int defaultColorValue = 0xFF2D6A4F;
   static const Color defaultSeedColor = Color(defaultColorValue);
@@ -157,8 +214,28 @@ abstract final class KeeprTheme {
     KeeprThemePreset(name: 'Slate', color: Color(0xFF475569)),
   ];
 
+  /// Sanitizes a persisted integer ARGB color so alpha is always opaque (`0xFF`).
+  static Color sanitizeSeedColor(int? value) {
+    if (value == null) return defaultSeedColor;
+    final opaqueValue = 0xFF000000 | (value & 0x00FFFFFF);
+    return Color(opaqueValue);
+  }
+
+  /// Normalizes any user-picked seed into a calm mid-tone tint for surface blending.
+  static Color normalizedTint(Color seedColor, Brightness brightness) {
+    final opaque = sanitizeSeedColor(seedColor.toARGB32());
+    final hsl = HSLColor.fromColor(opaque);
+    // Keep neutral greys/blacks/whites gently desaturated instead of inventing hue.
+    final double sat = hsl.saturation < 0.08
+        ? hsl.saturation
+        : hsl.saturation.clamp(0.22, brightness == Brightness.light ? 0.55 : 0.48);
+    final double lightness = brightness == Brightness.light ? 0.50 : 0.54;
+    return hsl.withSaturation(sat).withLightness(lightness).toColor();
+  }
+
   static ThemeData light({Color seedColor = defaultSeedColor}) {
-    if (seedColor.toARGB32() == defaultColorValue) {
+    final safeSeed = sanitizeSeedColor(seedColor.toARGB32());
+    if (safeSeed.toARGB32() == defaultColorValue) {
       const colorScheme = ColorScheme(
         brightness: Brightness.light,
         primary: Color(0xFF2D6A4F),
@@ -188,23 +265,37 @@ abstract final class KeeprTheme {
     }
 
     final seeded = ColorScheme.fromSeed(
-      seedColor: seedColor,
+      seedColor: safeSeed,
       brightness: Brightness.light,
     );
-    final colorScheme = seeded.copyWith(
-      surface: const Color(0xFFF7F6F2),
-      onSurface: const Color(0xFF1A1F1C),
-      surfaceContainerHighest: const Color(0xFFEBE9E2),
-      onSurfaceVariant: const Color(0xFF525D57),
-      outlineVariant: const Color(0xFFE3E1D8),
-      error: const Color(0xFFB84A4A),
-      errorContainer: const Color(0xFFFCEAEA),
+    final semantic = KeeprSemanticColors.fromSeed(safeSeed, Brightness.light);
+    final tint = normalizedTint(safeSeed, Brightness.light);
+    final scaffoldSurface = Color.alphaBlend(
+      tint.withValues(alpha: 0.08),
+      const Color(0xFFFAF9F6),
     );
-    return _buildTheme(colorScheme, KeeprSemanticColors.light);
+    final onSurface = Color.alphaBlend(
+      tint.withValues(alpha: 0.12),
+      const Color(0xFF171918),
+    );
+
+    final colorScheme = seeded.copyWith(
+      surface: scaffoldSurface,
+      onSurface: onSurface,
+      surfaceContainerHighest: semantic.surfaceSubtle,
+      onSurfaceVariant: semantic.textMuted,
+      outlineVariant: semantic.borderSubtle,
+      error: const Color(0xFFB84A4A),
+      onError: const Color(0xFFFFFFFF),
+      errorContainer: const Color(0xFFFCEAEA),
+      onErrorContainer: const Color(0xFF5A1D1D),
+    );
+    return _buildTheme(colorScheme, semantic);
   }
 
   static ThemeData dark({Color seedColor = defaultSeedColor}) {
-    if (seedColor.toARGB32() == defaultColorValue) {
+    final safeSeed = sanitizeSeedColor(seedColor.toARGB32());
+    if (safeSeed.toARGB32() == defaultColorValue) {
       const colorScheme = ColorScheme(
         brightness: Brightness.dark,
         primary: Color(0xFF74C69D),
@@ -234,19 +325,32 @@ abstract final class KeeprTheme {
     }
 
     final seeded = ColorScheme.fromSeed(
-      seedColor: seedColor,
+      seedColor: safeSeed,
       brightness: Brightness.dark,
     );
-    final colorScheme = seeded.copyWith(
-      surface: const Color(0xFF131715),
-      onSurface: const Color(0xFFEFF3F0),
-      surfaceContainerHighest: const Color(0xFF242C28),
-      onSurfaceVariant: const Color(0xFFA6B4AC),
-      outlineVariant: const Color(0xFF2B3530),
-      error: const Color(0xFFE68A8A),
-      errorContainer: const Color(0xFF382020),
+    final semantic = KeeprSemanticColors.fromSeed(safeSeed, Brightness.dark);
+    final tint = normalizedTint(safeSeed, Brightness.dark);
+    final scaffoldSurface = Color.alphaBlend(
+      tint.withValues(alpha: 0.09),
+      const Color(0xFF121415),
     );
-    return _buildTheme(colorScheme, KeeprSemanticColors.dark);
+    final onSurface = Color.alphaBlend(
+      tint.withValues(alpha: 0.06),
+      const Color(0xFFF1F3F2),
+    );
+
+    final colorScheme = seeded.copyWith(
+      surface: scaffoldSurface,
+      onSurface: onSurface,
+      surfaceContainerHighest: semantic.surfaceSubtle,
+      onSurfaceVariant: semantic.textMuted,
+      outlineVariant: semantic.borderSubtle,
+      error: const Color(0xFFE68A8A),
+      onError: const Color(0xFF3F1313),
+      errorContainer: const Color(0xFF382020),
+      onErrorContainer: const Color(0xFFFCEAEA),
+    );
+    return _buildTheme(colorScheme, semantic);
   }
 
   static ThemeData _buildTheme(
@@ -264,6 +368,7 @@ abstract final class KeeprTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -275,11 +380,36 @@ abstract final class KeeprTheme {
       ),
       cardTheme: CardThemeData(
         color: semantic.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: semantic.borderSubtle),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: semantic.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          side: WidgetStatePropertyAll(BorderSide(color: semantic.borderSubtle)),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.primaryContainer;
+            }
+            return semantic.surfaceElevated;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return colorScheme.onPrimaryContainer;
+            }
+            return colorScheme.onSurface;
+          }),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -325,6 +455,7 @@ abstract final class KeeprTheme {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: semantic.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),

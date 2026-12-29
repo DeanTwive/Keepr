@@ -8,6 +8,9 @@ import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
+import '../../../core/utils/jar_photo_storage.dart';
+import 'jar_cover_image.dart';
+import 'milestone_celebration_dialog.dart';
 
 /// Opens a sheet showing a Keep Jar's full deposit/reduction history with 1-tap
 /// Add money, Reduce (with reason), and Edit actions.
@@ -24,12 +27,15 @@ Future<void> showJarHistorySheet(
 }
 
 /// Opens a bottom sheet to add money to or reduce (with a reason) a Keep Jar.
+///
+/// If the deposit crosses a new milestone (25/50/75/100%), shows the subtle
+/// celebratory feedback dialog on the parent [context] after closing the sheet.
 Future<void> showAddMoneyToJarSheet(
   BuildContext context, {
   required KeepJar jar,
   bool initialReduce = false,
-}) {
-  return showModalBottomSheet<void>(
+}) async {
+  final result = await showModalBottomSheet<_JarSheetSubmission>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -38,6 +44,51 @@ Future<void> showAddMoneyToJarSheet(
       initialReduce: initialReduce,
     ),
   );
+  if (result == null || !context.mounted) return;
+
+  final container = ProviderScope.containerOf(context, listen: false);
+  final currency = container.read(currencyProvider);
+  final hideBalances = container.read(hideBalancesProvider);
+
+  final formatted = MoneyFormatter.format(
+    result.requestedAmountCents,
+    currency,
+    hideBalance: hideBalances,
+  );
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      content: Text(
+        result.isReduce
+            ? 'Reduced $formatted from ${result.depositResult.jar.name} (${result.reason}).'
+            : 'Added $formatted to ${result.depositResult.jar.name}!',
+      ),
+    ),
+  );
+
+  final milestone = result.depositResult.newlyCelebratedMilestone;
+  if (milestone != null && context.mounted) {
+    await showJarMilestoneCelebration(
+      context,
+      jar: result.depositResult.jar,
+      milestonePercent: milestone,
+      currency: currency,
+      hideBalances: hideBalances,
+    );
+  }
+}
+
+class _JarSheetSubmission {
+  const _JarSheetSubmission({
+    required this.depositResult,
+    required this.requestedAmountCents,
+    required this.isReduce,
+    required this.reason,
+  });
+
+  final JarDepositResult depositResult;
+  final int requestedAmountCents;
+  final bool isReduce;
+  final String reason;
 }
 
 /// Opens the create/edit Keep Jar bottom sheet (goal amount & target date are optional).
@@ -85,7 +136,12 @@ class _JarHistorySheet extends ConsumerWidget {
 
     final entriesAsync = ref.watch(jarEntriesProvider(jarId));
     final accent = CategoryCatalog.colorFor(jar.colorKey, brightness);
+    final containerColor = CategoryCatalog.containerColorFor(
+      jar.colorKey,
+      brightness,
+    );
     final hasTarget = jar.targetCents > 0;
+    final hasPhoto = jar.photoPath != null && jar.photoPath!.trim().isNotEmpty;
 
     return SafeArea(
       top: false,
@@ -100,14 +156,23 @@ class _JarHistorySheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (hasPhoto) ...[
+              JarCoverImage(
+                photoPath: jar.photoPath,
+                height: 140,
+                fallbackIcon: CategoryCatalog.iconFor(jar.iconKey),
+                accent: accent,
+                containerColor: containerColor,
+                borderRadius: BorderRadius.circular(18),
+                collapseWhenMissing: true,
+              ),
+              const SizedBox(height: KeeprSpacing.md),
+            ],
             Row(
               children: [
                 CircleAvatar(
                   radius: 22,
-                  backgroundColor: CategoryCatalog.containerColorFor(
-                    jar.colorKey,
-                    brightness,
-                  ),
+                  backgroundColor: containerColor,
                   child: Icon(
                     CategoryCatalog.iconFor(jar.iconKey),
                     color: accent,
@@ -344,22 +409,21 @@ class _AddMoneyToJarSheetState extends ConsumerState<_AddMoneyToJarSheet> {
 
     setState(() => _isSaving = true);
     try {
-      await ref.read(databaseProvider).addToJar(
+      final result = await ref.read(databaseProvider).addToJar(
             jarId: widget.jar.id,
             deltaCents: _isReduce ? -amountCents : amountCents,
             reason: reason,
           );
       if (!mounted) return;
-      Navigator.of(context).pop();
-      final formatted = MoneyFormatter.format(amountCents, currency);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _isReduce
-                ? 'Reduced $formatted from ${widget.jar.name} ($reason).'
-                : 'Added $formatted to ${widget.jar.name}!',
-          ),
-        ),
+      Navigator.of(context).pop(
+        result == null
+            ? null
+            : _JarSheetSubmission(
+                depositResult: result,
+                requestedAmountCents: amountCents,
+                isReduce: _isReduce,
+                reason: reason,
+              ),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -630,6 +694,11 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
 
   late String _iconKey;
   late String _colorKey;
+  String? _photoPath;
+  String? _initialPhotoPath;
+  final List<String> _pickedTempPaths = [];
+  bool _savedSuccessfully = false;
+  bool _isPickingPhoto = false;
   DateTime? _targetDate;
   bool _isSaving = false;
 
@@ -652,6 +721,8 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
       );
       _iconKey = existing.iconKey;
       _colorKey = existing.colorKey;
+      _photoPath = existing.photoPath;
+      _initialPhotoPath = existing.photoPath;
       _targetDate = existing.targetDate;
     } else {
       _iconKey = 'savings';
@@ -661,10 +732,39 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
 
   @override
   void dispose() {
+    if (!_savedSuccessfully) {
+      for (final path in _pickedTempPaths) {
+        JarPhotoStorage.deletePhoto(path);
+      }
+    }
     _nameController.dispose();
     _targetController.dispose();
     _savedController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    if (_isPickingPhoto || !JarPhotoStorage.isSupported) return;
+    setState(() => _isPickingPhoto = true);
+    try {
+      final relativePath = await JarPhotoStorage.pickAndPersistJarPhoto();
+      if (relativePath == null || !mounted) return;
+      _pickedTempPaths.add(relativePath);
+      setState(() => _photoPath = relativePath);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Could not open photo library. You can try again anytime.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isPickingPhoto = false);
+    }
+  }
+
+  void _removePhoto() {
+    setState(() => _photoPath = null);
   }
 
   Future<void> _save(CurrencyInfo currency) async {
@@ -691,6 +791,8 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
           savedCents: savedCents,
           iconKey: _iconKey,
           colorKey: _colorKey,
+          photoPath: _photoPath,
+          updatePhotoPath: true,
           targetDate: _targetDate,
         );
       } else {
@@ -700,8 +802,19 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
           savedCents: savedCents,
           iconKey: _iconKey,
           colorKey: _colorKey,
+          photoPath: _photoPath,
           targetDate: _targetDate,
         );
+      }
+      _savedSuccessfully = true;
+      // Clean up replaced initial photo and any intermediate picks not saved.
+      if (_initialPhotoPath != null && _initialPhotoPath != _photoPath) {
+        await JarPhotoStorage.deletePhoto(_initialPhotoPath);
+      }
+      for (final path in _pickedTempPaths) {
+        if (path != _photoPath) {
+          await JarPhotoStorage.deletePhoto(path);
+        }
       }
       if (mounted) Navigator.of(context).pop();
     } finally {
@@ -715,6 +828,7 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
     setState(() => _isSaving = true);
     try {
       await ref.read(databaseProvider).deleteJar(existing.id);
+      await JarPhotoStorage.deletePhoto(existing.photoPath);
       if (mounted) Navigator.of(context).pop();
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -854,6 +968,111 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
                 ),
               ),
               const SizedBox(height: KeeprSpacing.sm),
+              if (JarPhotoStorage.isSupported) ...[
+                Text(
+                  'Goal photo (optional)',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.xs),
+                if (_photoPath != null && _photoPath!.trim().isNotEmpty) ...[
+                  JarCoverImage(
+                    photoPath: _photoPath,
+                    height: 128,
+                    fallbackIcon: CategoryCatalog.iconFor(_iconKey),
+                    accent: CategoryCatalog.colorFor(_colorKey, brightness),
+                    containerColor: CategoryCatalog.containerColorFor(
+                      _colorKey,
+                      brightness,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  const SizedBox(height: KeeprSpacing.xs),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isPickingPhoto ? null : _pickPhoto,
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Change photo'),
+                        ),
+                      ),
+                      const SizedBox(width: KeeprSpacing.xs),
+                      TextButton.icon(
+                        onPressed: _isPickingPhoto ? null : _removePhoto,
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: colors.softAlert,
+                        ),
+                        label: Text(
+                          'Remove',
+                          style: TextStyle(color: colors.softAlert),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else
+                  InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: _isPickingPhoto ? null : _pickPhoto,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: KeeprSpacing.md,
+                        vertical: KeeprSpacing.md,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          CircleAvatar(
+                            backgroundColor: theme.colorScheme.primaryContainer,
+                            child: _isPickingPhoto
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                  ),
+                          ),
+                          const SizedBox(width: KeeprSpacing.sm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Add a goal photo from gallery',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Saved privately on your device',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: KeeprSpacing.md),
+              ],
               Wrap(
                 spacing: KeeprSpacing.xs,
                 children: [

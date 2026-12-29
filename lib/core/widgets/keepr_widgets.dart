@@ -94,10 +94,14 @@ class KeeprEmptyState extends StatelessWidget {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: colors.positiveContainer,
+              color: theme.colorScheme.primaryContainer,
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: colors.positive, size: 26),
+            child: Icon(
+              icon,
+              color: theme.colorScheme.onPrimaryContainer,
+              size: 26,
+            ),
           ),
           const SizedBox(height: KeeprSpacing.md),
           Text(
@@ -356,7 +360,8 @@ Future<CurrencyInfo?> showCurrencyPickerSheet(
                         ),
                       ),
                       tileColor: isSelected
-                          ? colors.positiveContainer
+                          ? Theme.of(context).colorScheme.primaryContainer
+                                .withValues(alpha: 0.45)
                           : colors.surfaceElevated,
                       leading: CircleAvatar(
                         backgroundColor: colors.surfaceSubtle,

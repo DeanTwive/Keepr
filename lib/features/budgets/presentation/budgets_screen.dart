@@ -9,10 +9,12 @@ import '../../../core/models/income_schedule.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
+import '../../../core/widgets/keepr_color_swatch_picker.dart';
 import '../../../core/widgets/keepr_widgets.dart';
 import '../../dashboard/presentation/budget_check_sheet.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../settings/presentation/income_schedule_sheet.dart';
+import 'overall_budget_dialog.dart';
 import 'rebalance_sheet.dart';
 
 /// Budgets & Fixed Recurring Bills setup screen.
@@ -38,7 +40,10 @@ class BudgetsScreen extends ConsumerWidget {
         actions: [
           IconButton(
             tooltip: 'Check a buy',
-            onPressed: () => showBudgetCheckSheet(context),
+            onPressed: () => showBudgetCheckSheet(
+              context,
+              onOpenBudgets: () => showOverallBudgetDialog(context, ref),
+            ),
             icon: const Icon(Icons.fact_check_outlined),
           ),
           FilledButton.tonalIcon(
@@ -91,13 +96,7 @@ class BudgetsScreen extends ConsumerWidget {
                   currency: currency,
                   hideBalances: hideBalances,
                   actionLabel: 'Update budget',
-                  onAction: () => _showOverallBudgetDialog(
-                    context,
-                    ref,
-                    currentCents: overallBudgetCents,
-                    cycle: profileCycle,
-                    currency: currency,
-                  ),
+                  onAction: () => showOverallBudgetDialog(context, ref),
                 ),
                 const SizedBox(height: KeeprSpacing.md),
               ],
@@ -106,13 +105,7 @@ class BudgetsScreen extends ConsumerWidget {
               Card(
                 child: InkWell(
                   borderRadius: BorderRadius.circular(20),
-                  onTap: () => _showOverallBudgetDialog(
-                    context,
-                    ref,
-                    currentCents: overallBudgetCents,
-                    cycle: profileCycle,
-                    currency: currency,
-                  ),
+                  onTap: () => showOverallBudgetDialog(context, ref),
                   child: Padding(
                     padding: const EdgeInsets.all(KeeprSpacing.md),
                     child: Column(
@@ -121,11 +114,14 @@ class BudgetsScreen extends ConsumerWidget {
                         Row(
                           children: [
                             CircleAvatar(
-                              backgroundColor:
-                                  context.keeprColors.positiveContainer,
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.primaryContainer,
                               child: Icon(
                                 Icons.account_balance_wallet_rounded,
-                                color: context.keeprColors.positive,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onPrimaryContainer,
                               ),
                             ),
                             const SizedBox(width: KeeprSpacing.sm),
@@ -368,10 +364,12 @@ class BudgetsScreen extends ConsumerWidget {
                   ),
                   leading: CircleAvatar(
                     radius: 18,
-                    backgroundColor: context.keeprColors.positiveContainer,
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
                     child: Icon(
                       Icons.event_repeat_rounded,
-                      color: context.keeprColors.positive,
+                      color:
+                          Theme.of(context).colorScheme.onPrimaryContainer,
                       size: 18,
                     ),
                   ),
@@ -469,98 +467,6 @@ class BudgetsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _showOverallBudgetDialog(
-    BuildContext context,
-    WidgetRef ref, {
-    required int currentCents,
-    required BudgetCycle cycle,
-    required CurrencyInfo currency,
-  }) async {
-    final controller = TextEditingController(
-      text: MoneyFormatter.toEditableString(currentCents, currency),
-    );
-    var selectedCycle = cycle;
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setLocalState) {
-            return AlertDialog(
-              title: const Text('Overall cycle budget'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SegmentedButton<BudgetCycle>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: BudgetCycle.daily,
-                        label: Text('Daily'),
-                      ),
-                      ButtonSegment(
-                        value: BudgetCycle.weekly,
-                        label: Text('Weekly'),
-                      ),
-                      ButtonSegment(
-                        value: BudgetCycle.monthly,
-                        label: Text('Monthly'),
-                      ),
-                    ],
-                    selected: {selectedCycle},
-                    onSelectionChanged: (s) =>
-                        setLocalState(() => selectedCycle = s.first),
-                  ),
-                  const SizedBox(height: KeeprSpacing.md),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    keyboardType: TextInputType.numberWithOptions(
-                      decimal: currency.supportsDecimals,
-                    ),
-                    inputFormatters: [
-                      ThousandsAmountInputFormatter(
-                        allowDecimal: currency.supportsDecimals,
-                      ),
-                    ],
-                    decoration: InputDecoration(
-                      prefixText: '${currency.symbol} ',
-                      hintText: currency.supportsDecimals ? '0.00' : '0',
-                      labelText: '${selectedCycle.label} budget',
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: const Text('Save'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (saved == true) {
-      final parsed = MoneyFormatter.parseToMinorUnits(
-        controller.text,
-        currency,
-      );
-      await ref.read(databaseProvider).updateProfile(
-            defaultCycle: selectedCycle,
-            cycleBudgetCents: parsed,
-          );
-    }
-    controller.dispose();
-  }
-
   Future<void> _quickPayBill(
     BuildContext context,
     WidgetRef ref,
@@ -646,7 +552,11 @@ class _BudgetCategoryCardList extends StatelessWidget {
           final item = items[index];
           final cat = item.category;
           final brightness = Theme.of(context).brightness;
-          final catColor = CategoryCatalog.colorFor(cat.colorKey, brightness);
+          final catColor = CategoryCatalog.resolveColor(
+            colorKey: cat.colorKey,
+            colorHex: cat.colorHex,
+            brightness: brightness,
+          );
           final ownCycle = BudgetCycle.fromStorageKey(cat.budgetCycle);
 
           final isOnceBill = cat.isRecurring && ownCycle == BudgetCycle.once;
@@ -682,9 +592,10 @@ class _BudgetCategoryCardList extends StatelessWidget {
                     children: [
                       CircleAvatar(
                         radius: 20,
-                        backgroundColor: CategoryCatalog.containerColorFor(
-                          cat.colorKey,
-                          brightness,
+                        backgroundColor: CategoryCatalog.resolveContainerColor(
+                          colorKey: cat.colorKey,
+                          colorHex: cat.colorHex,
+                          brightness: brightness,
                         ),
                         child: Icon(
                           CategoryCatalog.iconFor(cat.iconKey),
@@ -817,6 +728,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
 
   late String _iconKey;
   late String _colorKey;
+  late String _colorHex;
   late BudgetCycle _budgetCycle;
   late bool _isRecurring;
   late int _dueDay;
@@ -842,6 +754,9 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
       );
       _iconKey = existing.iconKey;
       _colorKey = existing.colorKey;
+      _colorHex =
+          CategoryCatalog.normalizeHex(existing.colorHex) ??
+          CategoryCatalog.defaultHexForKey(existing.colorKey);
       _budgetCycle = BudgetCycle.fromStorageKey(existing.budgetCycle);
       _isRecurring = existing.isRecurring;
       _dueDay = existing.dueDayOfMonth ?? 1;
@@ -851,6 +766,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
     } else {
       _iconKey = widget.defaultRecurring ? 'receipt' : 'category';
       _colorKey = widget.defaultRecurring ? 'amber' : 'sage';
+      _colorHex = CategoryCatalog.defaultHexForKey(_colorKey);
       _budgetCycle = BudgetCycle.monthly;
       _isRecurring = widget.defaultRecurring;
       _dueDay = DateTime.now().day;
@@ -890,6 +806,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
           name: name,
           iconKey: _iconKey,
           colorKey: _colorKey,
+          colorHex: _colorHex,
           budgetLimitCents: limitCents,
           budgetCycle: effectiveCycle,
           isRecurring: _isRecurring,
@@ -907,6 +824,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
           name: name,
           iconKey: _iconKey,
           colorKey: _colorKey,
+          colorHex: _colorHex,
           budgetLimitCents: limitCents,
           budgetCycle: effectiveCycle,
           isRecurring: _isRecurring,
@@ -1158,15 +1076,20 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
                       height: 44,
                       decoration: BoxDecoration(
                         color: _iconKey == entry.key
-                            ? CategoryCatalog.containerColorFor(
-                                _colorKey,
-                                brightness,
+                            ? CategoryCatalog.resolveContainerColor(
+                                colorKey: _colorKey,
+                                colorHex: _colorHex,
+                                brightness: brightness,
                               )
                             : colors.surfaceSubtle,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: _iconKey == entry.key
-                              ? CategoryCatalog.colorFor(_colorKey, brightness)
+                              ? CategoryCatalog.resolveColor(
+                                  colorKey: _colorKey,
+                                  colorHex: _colorHex,
+                                  brightness: brightness,
+                                )
                               : Colors.transparent,
                           width: 1.5,
                         ),
@@ -1175,7 +1098,11 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
                         entry.value,
                         size: 20,
                         color: _iconKey == entry.key
-                            ? CategoryCatalog.colorFor(_colorKey, brightness)
+                            ? CategoryCatalog.resolveColor(
+                                colorKey: _colorKey,
+                                colorHex: _colorHex,
+                                brightness: brightness,
+                              )
                             : colors.textMuted,
                       ),
                     ),
@@ -1184,7 +1111,7 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
             ),
             const SizedBox(height: KeeprSpacing.md),
 
-            // Color selector
+            // Color swatch selector (persisted as colorHex in Drift)
             Text(
               'Color',
               style: theme.textTheme.labelLarge?.copyWith(
@@ -1192,29 +1119,12 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
               ),
             ),
             const SizedBox(height: KeeprSpacing.xs),
-            Wrap(
-              spacing: KeeprSpacing.sm,
-              children: [
-                for (final key in CategoryCatalog.colorKeys)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => setState(() => _colorKey = key),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: CategoryCatalog.colorFor(key, brightness),
-                        shape: BoxShape.circle,
-                        border: _colorKey == key
-                            ? Border.all(
-                                color: theme.colorScheme.onSurface,
-                                width: 2.5,
-                              )
-                            : null,
-                      ),
-                    ),
-                  ),
-              ],
+            KeeprColorSwatchPicker(
+              selectedHex: _colorHex,
+              onSelected: (preset) => setState(() {
+                _colorHex = preset.hex;
+                _colorKey = preset.colorKey;
+              }),
             ),
             const SizedBox(height: KeeprSpacing.md),
 

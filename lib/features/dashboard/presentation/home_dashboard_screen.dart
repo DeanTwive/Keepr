@@ -10,6 +10,7 @@ import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/cycle_calculator.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import '../../budgets/presentation/overall_budget_dialog.dart';
 import '../../budgets/presentation/rebalance_sheet.dart';
 import '../../transactions/presentation/quick_add_sheet.dart';
 import '../providers/dashboard_providers.dart';
@@ -70,6 +71,22 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
             ),
           ],
         ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => showOverallBudgetDialog(
+              context,
+              ref,
+              onManageAllBudgets: widget.onOpenBudgetsTab,
+            ),
+            icon: const Icon(Icons.tune_rounded, size: 18),
+            label: const Text('Budget'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: KeeprSpacing.sm),
+            ),
+          ),
+          const SizedBox(width: KeeprSpacing.xs),
+        ],
       ),
       body: snapshotAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -151,11 +168,19 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 hideBalances: hideBalances,
                 onToggleHideBalances: () =>
                     ref.read(databaseProvider).toggleHideBalances(),
-                onOpenBudgets: widget.onOpenBudgetsTab,
+                onSetBudget: () => showOverallBudgetDialog(
+                  context,
+                  ref,
+                  onManageAllBudgets: widget.onOpenBudgetsTab,
+                ),
                 onAddSpend: () => showQuickAddSheet(context),
                 onCheckBuy: () => showBudgetCheckSheet(
                   context,
-                  onOpenBudgets: widget.onOpenBudgetsTab,
+                  onOpenBudgets: () => showOverallBudgetDialog(
+                    context,
+                    ref,
+                    onManageAllBudgets: widget.onOpenBudgetsTab,
+                  ),
                 ),
               ),
               const SizedBox(height: KeeprSpacing.lg),
@@ -293,7 +318,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
     required this.currency,
     required this.hideBalances,
     required this.onToggleHideBalances,
-    required this.onOpenBudgets,
+    required this.onSetBudget,
     required this.onAddSpend,
     required this.onCheckBuy,
   });
@@ -303,7 +328,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
   final CurrencyInfo currency;
   final bool hideBalances;
   final VoidCallback onToggleHideBalances;
-  final VoidCallback onOpenBudgets;
+  final VoidCallback onSetBudget;
   final VoidCallback onAddSpend;
   final VoidCallback onCheckBuy;
 
@@ -438,7 +463,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
                 isOver
                     ? 'You can calmly shift room between categories in Budgets.'
                     : cycle == BudgetCycle.daily
-                    ? 'Out of ${MoneyFormatter.format(summary.totalBudgetCents, currency, hideBalance: hideBalances)} daily budget.'
+                    ? 'Out of ${MoneyFormatter.format(summary.totalBudgetCents > 0 ? summary.totalBudgetCents : pool, currency, hideBalance: hideBalances)} daily ${summary.totalBudgetCents > 0 ? 'budget' : 'pool'}.'
                     : 'About ${MoneyFormatter.format(summary.dailyRoomCents, currency, hideBalance: hideBalances)}/day for the next ${summary.daysRemaining} ${summary.daysRemaining == 1 ? 'day' : 'days'}.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.textMuted,
@@ -452,7 +477,11 @@ class _KeepRoomHeroCard extends StatelessWidget {
                 children: [
                   Flexible(
                     child: Text(
-                      isOver ? '0% left' : '$leftPercent% of budget left',
+                      isOver
+                          ? '0% left'
+                          : summary.totalBudgetCents > 0
+                          ? '$leftPercent% of budget left'
+                          : '$leftPercent% left',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: isOver ? colors.softAlert : colors.positive,
                         fontWeight: FontWeight.w700,
@@ -463,7 +492,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
                   ),
                   const SizedBox(width: KeeprSpacing.xs),
                   Text(
-                    'of ${MoneyFormatter.format(summary.totalBudgetCents, currency, hideBalance: hideBalances)}',
+                    'of ${MoneyFormatter.format(summary.totalBudgetCents > 0 ? summary.totalBudgetCents : pool, currency, hideBalance: hideBalances)}',
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: colors.textMuted,
                     ),
@@ -492,12 +521,24 @@ class _KeepRoomHeroCard extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: _HeroMetric(
-                            label: '${cycle.label} budget',
-                            value: MoneyFormatter.format(
-                              summary.totalBudgetCents,
-                              currency,
-                              hideBalance: hideBalances,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: onSetBudget,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: KeeprSpacing.xxs,
+                              ),
+                              child: _HeroMetric(
+                                label: '${cycle.label} budget',
+                                value: summary.totalBudgetCents > 0
+                                    ? MoneyFormatter.format(
+                                        summary.totalBudgetCents,
+                                        currency,
+                                        hideBalance: hideBalances,
+                                      )
+                                    : 'Tap to set',
+                                trailingIcon: Icons.edit_outlined,
+                              ),
                             ),
                           ),
                         ),
@@ -616,7 +657,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: FilledButton.tonal(
-                      onPressed: onOpenBudgets,
+                      onPressed: onSetBudget,
                       child: const Text('Set budget'),
                     ),
                   ),
@@ -696,11 +737,13 @@ class _HeroMetric extends StatelessWidget {
     required this.label,
     required this.value,
     this.dotColor,
+    this.trailingIcon,
   });
 
   final String label;
   final String value;
   final Color? dotColor;
+  final IconData? trailingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -735,6 +778,10 @@ class _HeroMetric extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (trailingIcon != null) ...[
+              const SizedBox(width: 4),
+              Icon(trailingIcon, size: 12, color: colors.textMuted),
+            ],
           ],
         ),
         const SizedBox(height: 2),
@@ -769,9 +816,10 @@ class _CategoryProgressRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.keeprColors;
     final brightness = theme.brightness;
-    final catColor = CategoryCatalog.colorFor(
-      item.category.colorKey,
-      brightness,
+    final catColor = CategoryCatalog.resolveColor(
+      colorKey: item.category.colorKey,
+      colorHex: item.category.colorHex,
+      brightness: brightness,
     );
 
     final barColor = item.isOverBudget
@@ -792,9 +840,10 @@ class _CategoryProgressRow extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 18,
-                backgroundColor: CategoryCatalog.containerColorFor(
-                  item.category.colorKey,
-                  brightness,
+                backgroundColor: CategoryCatalog.resolveContainerColor(
+                  colorKey: item.category.colorKey,
+                  colorHex: item.category.colorHex,
+                  brightness: brightness,
                 ),
                 child: Icon(
                   CategoryCatalog.iconFor(item.category.iconKey),
@@ -905,12 +954,21 @@ class _TransactionRow extends StatelessWidget {
         TransactionType.income;
     final catColor = isIncome
         ? colors.positive
-        : CategoryCatalog.colorFor(
-            item.category.colorKey,
-            brightness,
+        : CategoryCatalog.resolveColor(
+            colorKey: item.category.colorKey,
+            colorHex: item.category.colorHex,
+            brightness: brightness,
           );
 
     final hasNote = item.transaction.note.trim().isNotEmpty;
+    final tx = item.transaction;
+    final String? planBadge = tx.recurrenceKind == 'subscription'
+        ? 'Sub'
+        : tx.recurrenceKind == 'installment' &&
+              tx.installmentIndex != null &&
+              tx.installmentTotal != null
+        ? '${tx.installmentIndex}/${tx.installmentTotal}'
+        : null;
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(
@@ -920,9 +978,10 @@ class _TransactionRow extends StatelessWidget {
       leading: CircleAvatar(
         backgroundColor: isIncome
             ? colors.positiveContainer
-            : CategoryCatalog.containerColorFor(
-                item.category.colorKey,
-                brightness,
+            : CategoryCatalog.resolveContainerColor(
+                colorKey: item.category.colorKey,
+                colorHex: item.category.colorHex,
+                brightness: brightness,
               ),
         child: Icon(
           isIncome
@@ -932,15 +991,39 @@ class _TransactionRow extends StatelessWidget {
           size: 20,
         ),
       ),
-      title: Text(
-        hasNote
-            ? item.transaction.note
-            : (isIncome ? 'Income' : item.category.name),
-        style: theme.textTheme.bodyMedium?.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              hasNote
+                  ? item.transaction.note
+                  : (isIncome ? 'Income' : item.category.name),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (planBadge != null) ...[
+            const SizedBox(width: KeeprSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                planBadge,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  color: theme.colorScheme.onPrimaryContainer,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
       subtitle: Text(
         hasNote

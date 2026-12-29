@@ -948,6 +948,17 @@ class $CategoriesTable extends Categories
     requiredDuringInsert: false,
     defaultValue: const Constant('sage'),
   );
+  static const VerificationMeta _colorHexMeta = const VerificationMeta(
+    'colorHex',
+  );
+  @override
+  late final GeneratedColumn<String> colorHex = GeneratedColumn<String>(
+    'color_hex',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _budgetLimitCentsMeta = const VerificationMeta(
     'budgetLimitCents',
   );
@@ -1073,6 +1084,7 @@ class $CategoriesTable extends Categories
     name,
     iconKey,
     colorKey,
+    colorHex,
     budgetLimitCents,
     budgetCycle,
     isRecurring,
@@ -1116,6 +1128,12 @@ class $CategoriesTable extends Categories
       context.handle(
         _colorKeyMeta,
         colorKey.isAcceptableOrUnknown(data['color_key']!, _colorKeyMeta),
+      );
+    }
+    if (data.containsKey('color_hex')) {
+      context.handle(
+        _colorHexMeta,
+        colorHex.isAcceptableOrUnknown(data['color_hex']!, _colorHexMeta),
       );
     }
     if (data.containsKey('budget_limit_cents')) {
@@ -1218,6 +1236,10 @@ class $CategoriesTable extends Categories
         DriftSqlType.string,
         data['${effectivePrefix}color_key'],
       )!,
+      colorHex: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}color_hex'],
+      ),
       budgetLimitCents: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}budget_limit_cents'],
@@ -1269,6 +1291,9 @@ class Category extends DataClass implements Insertable<Category> {
   final String iconKey;
   final String colorKey;
 
+  /// Optional preset/custom `#RRGGBB` hex swatch selected by the user.
+  final String? colorHex;
+
   /// Budget limit in integer minor units (0 = no explicit limit).
   final int budgetLimitCents;
   final String budgetCycle;
@@ -1286,6 +1311,7 @@ class Category extends DataClass implements Insertable<Category> {
     required this.name,
     required this.iconKey,
     required this.colorKey,
+    this.colorHex,
     required this.budgetLimitCents,
     required this.budgetCycle,
     required this.isRecurring,
@@ -1303,6 +1329,9 @@ class Category extends DataClass implements Insertable<Category> {
     map['name'] = Variable<String>(name);
     map['icon_key'] = Variable<String>(iconKey);
     map['color_key'] = Variable<String>(colorKey);
+    if (!nullToAbsent || colorHex != null) {
+      map['color_hex'] = Variable<String>(colorHex);
+    }
     map['budget_limit_cents'] = Variable<int>(budgetLimitCents);
     map['budget_cycle'] = Variable<String>(budgetCycle);
     map['is_recurring'] = Variable<bool>(isRecurring);
@@ -1325,6 +1354,9 @@ class Category extends DataClass implements Insertable<Category> {
       name: Value(name),
       iconKey: Value(iconKey),
       colorKey: Value(colorKey),
+      colorHex: colorHex == null && nullToAbsent
+          ? const Value.absent()
+          : Value(colorHex),
       budgetLimitCents: Value(budgetLimitCents),
       budgetCycle: Value(budgetCycle),
       isRecurring: Value(isRecurring),
@@ -1351,6 +1383,7 @@ class Category extends DataClass implements Insertable<Category> {
       name: serializer.fromJson<String>(json['name']),
       iconKey: serializer.fromJson<String>(json['iconKey']),
       colorKey: serializer.fromJson<String>(json['colorKey']),
+      colorHex: serializer.fromJson<String?>(json['colorHex']),
       budgetLimitCents: serializer.fromJson<int>(json['budgetLimitCents']),
       budgetCycle: serializer.fromJson<String>(json['budgetCycle']),
       isRecurring: serializer.fromJson<bool>(json['isRecurring']),
@@ -1370,6 +1403,7 @@ class Category extends DataClass implements Insertable<Category> {
       'name': serializer.toJson<String>(name),
       'iconKey': serializer.toJson<String>(iconKey),
       'colorKey': serializer.toJson<String>(colorKey),
+      'colorHex': serializer.toJson<String?>(colorHex),
       'budgetLimitCents': serializer.toJson<int>(budgetLimitCents),
       'budgetCycle': serializer.toJson<String>(budgetCycle),
       'isRecurring': serializer.toJson<bool>(isRecurring),
@@ -1387,6 +1421,7 @@ class Category extends DataClass implements Insertable<Category> {
     String? name,
     String? iconKey,
     String? colorKey,
+    Value<String?> colorHex = const Value.absent(),
     int? budgetLimitCents,
     String? budgetCycle,
     bool? isRecurring,
@@ -1401,6 +1436,7 @@ class Category extends DataClass implements Insertable<Category> {
     name: name ?? this.name,
     iconKey: iconKey ?? this.iconKey,
     colorKey: colorKey ?? this.colorKey,
+    colorHex: colorHex.present ? colorHex.value : this.colorHex,
     budgetLimitCents: budgetLimitCents ?? this.budgetLimitCents,
     budgetCycle: budgetCycle ?? this.budgetCycle,
     isRecurring: isRecurring ?? this.isRecurring,
@@ -1421,6 +1457,7 @@ class Category extends DataClass implements Insertable<Category> {
       name: data.name.present ? data.name.value : this.name,
       iconKey: data.iconKey.present ? data.iconKey.value : this.iconKey,
       colorKey: data.colorKey.present ? data.colorKey.value : this.colorKey,
+      colorHex: data.colorHex.present ? data.colorHex.value : this.colorHex,
       budgetLimitCents: data.budgetLimitCents.present
           ? data.budgetLimitCents.value
           : this.budgetLimitCents,
@@ -1456,6 +1493,7 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('name: $name, ')
           ..write('iconKey: $iconKey, ')
           ..write('colorKey: $colorKey, ')
+          ..write('colorHex: $colorHex, ')
           ..write('budgetLimitCents: $budgetLimitCents, ')
           ..write('budgetCycle: $budgetCycle, ')
           ..write('isRecurring: $isRecurring, ')
@@ -1475,6 +1513,7 @@ class Category extends DataClass implements Insertable<Category> {
     name,
     iconKey,
     colorKey,
+    colorHex,
     budgetLimitCents,
     budgetCycle,
     isRecurring,
@@ -1493,6 +1532,7 @@ class Category extends DataClass implements Insertable<Category> {
           other.name == this.name &&
           other.iconKey == this.iconKey &&
           other.colorKey == this.colorKey &&
+          other.colorHex == this.colorHex &&
           other.budgetLimitCents == this.budgetLimitCents &&
           other.budgetCycle == this.budgetCycle &&
           other.isRecurring == this.isRecurring &&
@@ -1509,6 +1549,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<String> name;
   final Value<String> iconKey;
   final Value<String> colorKey;
+  final Value<String?> colorHex;
   final Value<int> budgetLimitCents;
   final Value<String> budgetCycle;
   final Value<bool> isRecurring;
@@ -1523,6 +1564,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.name = const Value.absent(),
     this.iconKey = const Value.absent(),
     this.colorKey = const Value.absent(),
+    this.colorHex = const Value.absent(),
     this.budgetLimitCents = const Value.absent(),
     this.budgetCycle = const Value.absent(),
     this.isRecurring = const Value.absent(),
@@ -1538,6 +1580,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     required String name,
     this.iconKey = const Value.absent(),
     this.colorKey = const Value.absent(),
+    this.colorHex = const Value.absent(),
     this.budgetLimitCents = const Value.absent(),
     this.budgetCycle = const Value.absent(),
     this.isRecurring = const Value.absent(),
@@ -1553,6 +1596,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<String>? name,
     Expression<String>? iconKey,
     Expression<String>? colorKey,
+    Expression<String>? colorHex,
     Expression<int>? budgetLimitCents,
     Expression<String>? budgetCycle,
     Expression<bool>? isRecurring,
@@ -1568,6 +1612,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (name != null) 'name': name,
       if (iconKey != null) 'icon_key': iconKey,
       if (colorKey != null) 'color_key': colorKey,
+      if (colorHex != null) 'color_hex': colorHex,
       if (budgetLimitCents != null) 'budget_limit_cents': budgetLimitCents,
       if (budgetCycle != null) 'budget_cycle': budgetCycle,
       if (isRecurring != null) 'is_recurring': isRecurring,
@@ -1585,6 +1630,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<String>? name,
     Value<String>? iconKey,
     Value<String>? colorKey,
+    Value<String?>? colorHex,
     Value<int>? budgetLimitCents,
     Value<String>? budgetCycle,
     Value<bool>? isRecurring,
@@ -1600,6 +1646,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       name: name ?? this.name,
       iconKey: iconKey ?? this.iconKey,
       colorKey: colorKey ?? this.colorKey,
+      colorHex: colorHex ?? this.colorHex,
       budgetLimitCents: budgetLimitCents ?? this.budgetLimitCents,
       budgetCycle: budgetCycle ?? this.budgetCycle,
       isRecurring: isRecurring ?? this.isRecurring,
@@ -1626,6 +1673,9 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     }
     if (colorKey.present) {
       map['color_key'] = Variable<String>(colorKey.value);
+    }
+    if (colorHex.present) {
+      map['color_hex'] = Variable<String>(colorHex.value);
     }
     if (budgetLimitCents.present) {
       map['budget_limit_cents'] = Variable<int>(budgetLimitCents.value);
@@ -1664,6 +1714,7 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('name: $name, ')
           ..write('iconKey: $iconKey, ')
           ..write('colorKey: $colorKey, ')
+          ..write('colorHex: $colorHex, ')
           ..write('budgetLimitCents: $budgetLimitCents, ')
           ..write('budgetCycle: $budgetCycle, ')
           ..write('isRecurring: $isRecurring, ')
@@ -1673,6 +1724,781 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('rolloverEnabled: $rolloverEnabled, ')
           ..write('isArchived: $isArchived, ')
           ..write('sortOrder: $sortOrder')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RecurringPlansTable extends RecurringPlans
+    with TableInfo<$RecurringPlansTable, RecurringPlan> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecurringPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _planKindMeta = const VerificationMeta(
+    'planKind',
+  );
+  @override
+  late final GeneratedColumn<String> planKind = GeneratedColumn<String>(
+    'plan_kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<int> categoryId = GeneratedColumn<int>(
+    'category_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (id)',
+    ),
+  );
+  static const VerificationMeta _amountCentsMeta = const VerificationMeta(
+    'amountCents',
+  );
+  @override
+  late final GeneratedColumn<int> amountCents = GeneratedColumn<int>(
+    'amount_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _totalAmountCentsMeta = const VerificationMeta(
+    'totalAmountCents',
+  );
+  @override
+  late final GeneratedColumn<int> totalAmountCents = GeneratedColumn<int>(
+    'total_amount_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _cadenceMeta = const VerificationMeta(
+    'cadence',
+  );
+  @override
+  late final GeneratedColumn<String> cadence = GeneratedColumn<String>(
+    'cadence',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('monthly'),
+  );
+  static const VerificationMeta _totalInstallmentsMeta = const VerificationMeta(
+    'totalInstallments',
+  );
+  @override
+  late final GeneratedColumn<int> totalInstallments = GeneratedColumn<int>(
+    'total_installments',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _anchorDayMeta = const VerificationMeta(
+    'anchorDay',
+  );
+  @override
+  late final GeneratedColumn<int> anchorDay = GeneratedColumn<int>(
+    'anchor_day',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _startDateMeta = const VerificationMeta(
+    'startDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startDate = GeneratedColumn<DateTime>(
+    'start_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastGeneratedAtMeta = const VerificationMeta(
+    'lastGeneratedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> lastGeneratedAt =
+      GeneratedColumn<DateTime>(
+        'last_generated_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _isActiveMeta = const VerificationMeta(
+    'isActive',
+  );
+  @override
+  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
+    'is_active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    planKind,
+    categoryId,
+    amountCents,
+    totalAmountCents,
+    cadence,
+    totalInstallments,
+    anchorDay,
+    note,
+    startDate,
+    lastGeneratedAt,
+    isActive,
+    createdAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recurring_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecurringPlan> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('plan_kind')) {
+      context.handle(
+        _planKindMeta,
+        planKind.isAcceptableOrUnknown(data['plan_kind']!, _planKindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_planKindMeta);
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryIdMeta);
+    }
+    if (data.containsKey('amount_cents')) {
+      context.handle(
+        _amountCentsMeta,
+        amountCents.isAcceptableOrUnknown(
+          data['amount_cents']!,
+          _amountCentsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_amountCentsMeta);
+    }
+    if (data.containsKey('total_amount_cents')) {
+      context.handle(
+        _totalAmountCentsMeta,
+        totalAmountCents.isAcceptableOrUnknown(
+          data['total_amount_cents']!,
+          _totalAmountCentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cadence')) {
+      context.handle(
+        _cadenceMeta,
+        cadence.isAcceptableOrUnknown(data['cadence']!, _cadenceMeta),
+      );
+    }
+    if (data.containsKey('total_installments')) {
+      context.handle(
+        _totalInstallmentsMeta,
+        totalInstallments.isAcceptableOrUnknown(
+          data['total_installments']!,
+          _totalInstallmentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('anchor_day')) {
+      context.handle(
+        _anchorDayMeta,
+        anchorDay.isAcceptableOrUnknown(data['anchor_day']!, _anchorDayMeta),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(
+        _startDateMeta,
+        startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startDateMeta);
+    }
+    if (data.containsKey('last_generated_at')) {
+      context.handle(
+        _lastGeneratedAtMeta,
+        lastGeneratedAt.isAcceptableOrUnknown(
+          data['last_generated_at']!,
+          _lastGeneratedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_active')) {
+      context.handle(
+        _isActiveMeta,
+        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RecurringPlan map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecurringPlan(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      planKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}plan_kind'],
+      )!,
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}category_id'],
+      )!,
+      amountCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_cents'],
+      )!,
+      totalAmountCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_amount_cents'],
+      )!,
+      cadence: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cadence'],
+      )!,
+      totalInstallments: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}total_installments'],
+      ),
+      anchorDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}anchor_day'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      )!,
+      startDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_date'],
+      )!,
+      lastGeneratedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_generated_at'],
+      ),
+      isActive: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_active'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RecurringPlansTable createAlias(String alias) {
+    return $RecurringPlansTable(attachedDatabase, alias);
+  }
+}
+
+class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
+  final int id;
+
+  /// 'subscription' or 'installment'.
+  final String planKind;
+  final int categoryId;
+
+  /// Per-cycle subscription amount or base monthly installment share.
+  final int amountCents;
+
+  /// Full principal total for installments (0 for open-ended subscriptions).
+  final int totalAmountCents;
+
+  /// 'weekly' | 'monthly' | 'yearly'.
+  final String cadence;
+
+  /// Total number of months for installments (null for open-ended subscriptions).
+  final int? totalInstallments;
+
+  /// Original 1..31 day-of-month anchor for month-end clamping.
+  final int anchorDay;
+  final String note;
+  final DateTime startDate;
+  final DateTime? lastGeneratedAt;
+  final bool isActive;
+  final DateTime createdAt;
+  const RecurringPlan({
+    required this.id,
+    required this.planKind,
+    required this.categoryId,
+    required this.amountCents,
+    required this.totalAmountCents,
+    required this.cadence,
+    this.totalInstallments,
+    required this.anchorDay,
+    required this.note,
+    required this.startDate,
+    this.lastGeneratedAt,
+    required this.isActive,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['plan_kind'] = Variable<String>(planKind);
+    map['category_id'] = Variable<int>(categoryId);
+    map['amount_cents'] = Variable<int>(amountCents);
+    map['total_amount_cents'] = Variable<int>(totalAmountCents);
+    map['cadence'] = Variable<String>(cadence);
+    if (!nullToAbsent || totalInstallments != null) {
+      map['total_installments'] = Variable<int>(totalInstallments);
+    }
+    map['anchor_day'] = Variable<int>(anchorDay);
+    map['note'] = Variable<String>(note);
+    map['start_date'] = Variable<DateTime>(startDate);
+    if (!nullToAbsent || lastGeneratedAt != null) {
+      map['last_generated_at'] = Variable<DateTime>(lastGeneratedAt);
+    }
+    map['is_active'] = Variable<bool>(isActive);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  RecurringPlansCompanion toCompanion(bool nullToAbsent) {
+    return RecurringPlansCompanion(
+      id: Value(id),
+      planKind: Value(planKind),
+      categoryId: Value(categoryId),
+      amountCents: Value(amountCents),
+      totalAmountCents: Value(totalAmountCents),
+      cadence: Value(cadence),
+      totalInstallments: totalInstallments == null && nullToAbsent
+          ? const Value.absent()
+          : Value(totalInstallments),
+      anchorDay: Value(anchorDay),
+      note: Value(note),
+      startDate: Value(startDate),
+      lastGeneratedAt: lastGeneratedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastGeneratedAt),
+      isActive: Value(isActive),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory RecurringPlan.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecurringPlan(
+      id: serializer.fromJson<int>(json['id']),
+      planKind: serializer.fromJson<String>(json['planKind']),
+      categoryId: serializer.fromJson<int>(json['categoryId']),
+      amountCents: serializer.fromJson<int>(json['amountCents']),
+      totalAmountCents: serializer.fromJson<int>(json['totalAmountCents']),
+      cadence: serializer.fromJson<String>(json['cadence']),
+      totalInstallments: serializer.fromJson<int?>(json['totalInstallments']),
+      anchorDay: serializer.fromJson<int>(json['anchorDay']),
+      note: serializer.fromJson<String>(json['note']),
+      startDate: serializer.fromJson<DateTime>(json['startDate']),
+      lastGeneratedAt: serializer.fromJson<DateTime?>(json['lastGeneratedAt']),
+      isActive: serializer.fromJson<bool>(json['isActive']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'planKind': serializer.toJson<String>(planKind),
+      'categoryId': serializer.toJson<int>(categoryId),
+      'amountCents': serializer.toJson<int>(amountCents),
+      'totalAmountCents': serializer.toJson<int>(totalAmountCents),
+      'cadence': serializer.toJson<String>(cadence),
+      'totalInstallments': serializer.toJson<int?>(totalInstallments),
+      'anchorDay': serializer.toJson<int>(anchorDay),
+      'note': serializer.toJson<String>(note),
+      'startDate': serializer.toJson<DateTime>(startDate),
+      'lastGeneratedAt': serializer.toJson<DateTime?>(lastGeneratedAt),
+      'isActive': serializer.toJson<bool>(isActive),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  RecurringPlan copyWith({
+    int? id,
+    String? planKind,
+    int? categoryId,
+    int? amountCents,
+    int? totalAmountCents,
+    String? cadence,
+    Value<int?> totalInstallments = const Value.absent(),
+    int? anchorDay,
+    String? note,
+    DateTime? startDate,
+    Value<DateTime?> lastGeneratedAt = const Value.absent(),
+    bool? isActive,
+    DateTime? createdAt,
+  }) => RecurringPlan(
+    id: id ?? this.id,
+    planKind: planKind ?? this.planKind,
+    categoryId: categoryId ?? this.categoryId,
+    amountCents: amountCents ?? this.amountCents,
+    totalAmountCents: totalAmountCents ?? this.totalAmountCents,
+    cadence: cadence ?? this.cadence,
+    totalInstallments: totalInstallments.present
+        ? totalInstallments.value
+        : this.totalInstallments,
+    anchorDay: anchorDay ?? this.anchorDay,
+    note: note ?? this.note,
+    startDate: startDate ?? this.startDate,
+    lastGeneratedAt: lastGeneratedAt.present
+        ? lastGeneratedAt.value
+        : this.lastGeneratedAt,
+    isActive: isActive ?? this.isActive,
+    createdAt: createdAt ?? this.createdAt,
+  );
+  RecurringPlan copyWithCompanion(RecurringPlansCompanion data) {
+    return RecurringPlan(
+      id: data.id.present ? data.id.value : this.id,
+      planKind: data.planKind.present ? data.planKind.value : this.planKind,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      amountCents: data.amountCents.present
+          ? data.amountCents.value
+          : this.amountCents,
+      totalAmountCents: data.totalAmountCents.present
+          ? data.totalAmountCents.value
+          : this.totalAmountCents,
+      cadence: data.cadence.present ? data.cadence.value : this.cadence,
+      totalInstallments: data.totalInstallments.present
+          ? data.totalInstallments.value
+          : this.totalInstallments,
+      anchorDay: data.anchorDay.present ? data.anchorDay.value : this.anchorDay,
+      note: data.note.present ? data.note.value : this.note,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      lastGeneratedAt: data.lastGeneratedAt.present
+          ? data.lastGeneratedAt.value
+          : this.lastGeneratedAt,
+      isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringPlan(')
+          ..write('id: $id, ')
+          ..write('planKind: $planKind, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('totalAmountCents: $totalAmountCents, ')
+          ..write('cadence: $cadence, ')
+          ..write('totalInstallments: $totalInstallments, ')
+          ..write('anchorDay: $anchorDay, ')
+          ..write('note: $note, ')
+          ..write('startDate: $startDate, ')
+          ..write('lastGeneratedAt: $lastGeneratedAt, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    planKind,
+    categoryId,
+    amountCents,
+    totalAmountCents,
+    cadence,
+    totalInstallments,
+    anchorDay,
+    note,
+    startDate,
+    lastGeneratedAt,
+    isActive,
+    createdAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecurringPlan &&
+          other.id == this.id &&
+          other.planKind == this.planKind &&
+          other.categoryId == this.categoryId &&
+          other.amountCents == this.amountCents &&
+          other.totalAmountCents == this.totalAmountCents &&
+          other.cadence == this.cadence &&
+          other.totalInstallments == this.totalInstallments &&
+          other.anchorDay == this.anchorDay &&
+          other.note == this.note &&
+          other.startDate == this.startDate &&
+          other.lastGeneratedAt == this.lastGeneratedAt &&
+          other.isActive == this.isActive &&
+          other.createdAt == this.createdAt);
+}
+
+class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
+  final Value<int> id;
+  final Value<String> planKind;
+  final Value<int> categoryId;
+  final Value<int> amountCents;
+  final Value<int> totalAmountCents;
+  final Value<String> cadence;
+  final Value<int?> totalInstallments;
+  final Value<int> anchorDay;
+  final Value<String> note;
+  final Value<DateTime> startDate;
+  final Value<DateTime?> lastGeneratedAt;
+  final Value<bool> isActive;
+  final Value<DateTime> createdAt;
+  const RecurringPlansCompanion({
+    this.id = const Value.absent(),
+    this.planKind = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.amountCents = const Value.absent(),
+    this.totalAmountCents = const Value.absent(),
+    this.cadence = const Value.absent(),
+    this.totalInstallments = const Value.absent(),
+    this.anchorDay = const Value.absent(),
+    this.note = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.lastGeneratedAt = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  });
+  RecurringPlansCompanion.insert({
+    this.id = const Value.absent(),
+    required String planKind,
+    required int categoryId,
+    required int amountCents,
+    this.totalAmountCents = const Value.absent(),
+    this.cadence = const Value.absent(),
+    this.totalInstallments = const Value.absent(),
+    this.anchorDay = const Value.absent(),
+    this.note = const Value.absent(),
+    required DateTime startDate,
+    this.lastGeneratedAt = const Value.absent(),
+    this.isActive = const Value.absent(),
+    this.createdAt = const Value.absent(),
+  }) : planKind = Value(planKind),
+       categoryId = Value(categoryId),
+       amountCents = Value(amountCents),
+       startDate = Value(startDate);
+  static Insertable<RecurringPlan> custom({
+    Expression<int>? id,
+    Expression<String>? planKind,
+    Expression<int>? categoryId,
+    Expression<int>? amountCents,
+    Expression<int>? totalAmountCents,
+    Expression<String>? cadence,
+    Expression<int>? totalInstallments,
+    Expression<int>? anchorDay,
+    Expression<String>? note,
+    Expression<DateTime>? startDate,
+    Expression<DateTime>? lastGeneratedAt,
+    Expression<bool>? isActive,
+    Expression<DateTime>? createdAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (planKind != null) 'plan_kind': planKind,
+      if (categoryId != null) 'category_id': categoryId,
+      if (amountCents != null) 'amount_cents': amountCents,
+      if (totalAmountCents != null) 'total_amount_cents': totalAmountCents,
+      if (cadence != null) 'cadence': cadence,
+      if (totalInstallments != null) 'total_installments': totalInstallments,
+      if (anchorDay != null) 'anchor_day': anchorDay,
+      if (note != null) 'note': note,
+      if (startDate != null) 'start_date': startDate,
+      if (lastGeneratedAt != null) 'last_generated_at': lastGeneratedAt,
+      if (isActive != null) 'is_active': isActive,
+      if (createdAt != null) 'created_at': createdAt,
+    });
+  }
+
+  RecurringPlansCompanion copyWith({
+    Value<int>? id,
+    Value<String>? planKind,
+    Value<int>? categoryId,
+    Value<int>? amountCents,
+    Value<int>? totalAmountCents,
+    Value<String>? cadence,
+    Value<int?>? totalInstallments,
+    Value<int>? anchorDay,
+    Value<String>? note,
+    Value<DateTime>? startDate,
+    Value<DateTime?>? lastGeneratedAt,
+    Value<bool>? isActive,
+    Value<DateTime>? createdAt,
+  }) {
+    return RecurringPlansCompanion(
+      id: id ?? this.id,
+      planKind: planKind ?? this.planKind,
+      categoryId: categoryId ?? this.categoryId,
+      amountCents: amountCents ?? this.amountCents,
+      totalAmountCents: totalAmountCents ?? this.totalAmountCents,
+      cadence: cadence ?? this.cadence,
+      totalInstallments: totalInstallments ?? this.totalInstallments,
+      anchorDay: anchorDay ?? this.anchorDay,
+      note: note ?? this.note,
+      startDate: startDate ?? this.startDate,
+      lastGeneratedAt: lastGeneratedAt ?? this.lastGeneratedAt,
+      isActive: isActive ?? this.isActive,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (planKind.present) {
+      map['plan_kind'] = Variable<String>(planKind.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<int>(categoryId.value);
+    }
+    if (amountCents.present) {
+      map['amount_cents'] = Variable<int>(amountCents.value);
+    }
+    if (totalAmountCents.present) {
+      map['total_amount_cents'] = Variable<int>(totalAmountCents.value);
+    }
+    if (cadence.present) {
+      map['cadence'] = Variable<String>(cadence.value);
+    }
+    if (totalInstallments.present) {
+      map['total_installments'] = Variable<int>(totalInstallments.value);
+    }
+    if (anchorDay.present) {
+      map['anchor_day'] = Variable<int>(anchorDay.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (startDate.present) {
+      map['start_date'] = Variable<DateTime>(startDate.value);
+    }
+    if (lastGeneratedAt.present) {
+      map['last_generated_at'] = Variable<DateTime>(lastGeneratedAt.value);
+    }
+    if (isActive.present) {
+      map['is_active'] = Variable<bool>(isActive.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringPlansCompanion(')
+          ..write('id: $id, ')
+          ..write('planKind: $planKind, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('totalAmountCents: $totalAmountCents, ')
+          ..write('cadence: $cadence, ')
+          ..write('totalInstallments: $totalInstallments, ')
+          ..write('anchorDay: $anchorDay, ')
+          ..write('note: $note, ')
+          ..write('startDate: $startDate, ')
+          ..write('lastGeneratedAt: $lastGeneratedAt, ')
+          ..write('isActive: $isActive, ')
+          ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
   }
@@ -1734,6 +2560,52 @@ class $TransactionsTable extends Transactions
     requiredDuringInsert: false,
     defaultValue: const Constant('expense'),
   );
+  static const VerificationMeta _recurrenceKindMeta = const VerificationMeta(
+    'recurrenceKind',
+  );
+  @override
+  late final GeneratedColumn<String> recurrenceKind = GeneratedColumn<String>(
+    'recurrence_kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('once'),
+  );
+  static const VerificationMeta _planIdMeta = const VerificationMeta('planId');
+  @override
+  late final GeneratedColumn<int> planId = GeneratedColumn<int>(
+    'plan_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES recurring_plans (id) ON DELETE SET NULL',
+    ),
+  );
+  static const VerificationMeta _installmentIndexMeta = const VerificationMeta(
+    'installmentIndex',
+  );
+  @override
+  late final GeneratedColumn<int> installmentIndex = GeneratedColumn<int>(
+    'installment_index',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _installmentTotalMeta = const VerificationMeta(
+    'installmentTotal',
+  );
+  @override
+  late final GeneratedColumn<int> installmentTotal = GeneratedColumn<int>(
+    'installment_total',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _noteMeta = const VerificationMeta('note');
   @override
   late final GeneratedColumn<String> note = GeneratedColumn<String>(
@@ -1773,6 +2645,10 @@ class $TransactionsTable extends Transactions
     categoryId,
     amountCents,
     entryType,
+    recurrenceKind,
+    planId,
+    installmentIndex,
+    installmentTotal,
     note,
     occurredAt,
     createdAt,
@@ -1815,6 +2691,39 @@ class $TransactionsTable extends Transactions
       context.handle(
         _entryTypeMeta,
         entryType.isAcceptableOrUnknown(data['entry_type']!, _entryTypeMeta),
+      );
+    }
+    if (data.containsKey('recurrence_kind')) {
+      context.handle(
+        _recurrenceKindMeta,
+        recurrenceKind.isAcceptableOrUnknown(
+          data['recurrence_kind']!,
+          _recurrenceKindMeta,
+        ),
+      );
+    }
+    if (data.containsKey('plan_id')) {
+      context.handle(
+        _planIdMeta,
+        planId.isAcceptableOrUnknown(data['plan_id']!, _planIdMeta),
+      );
+    }
+    if (data.containsKey('installment_index')) {
+      context.handle(
+        _installmentIndexMeta,
+        installmentIndex.isAcceptableOrUnknown(
+          data['installment_index']!,
+          _installmentIndexMeta,
+        ),
+      );
+    }
+    if (data.containsKey('installment_total')) {
+      context.handle(
+        _installmentTotalMeta,
+        installmentTotal.isAcceptableOrUnknown(
+          data['installment_total']!,
+          _installmentTotalMeta,
+        ),
       );
     }
     if (data.containsKey('note')) {
@@ -1862,6 +2771,22 @@ class $TransactionsTable extends Transactions
         DriftSqlType.string,
         data['${effectivePrefix}entry_type'],
       )!,
+      recurrenceKind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recurrence_kind'],
+      )!,
+      planId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}plan_id'],
+      ),
+      installmentIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}installment_index'],
+      ),
+      installmentTotal: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}installment_total'],
+      ),
       note: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}note'],
@@ -1892,6 +2817,12 @@ class Transaction extends DataClass implements Insertable<Transaction> {
 
   /// 'expense' or 'income'.
   final String entryType;
+
+  /// 'once' | 'subscription' | 'installment'.
+  final String recurrenceKind;
+  final int? planId;
+  final int? installmentIndex;
+  final int? installmentTotal;
   final String note;
   final DateTime occurredAt;
   final DateTime createdAt;
@@ -1900,6 +2831,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     required this.categoryId,
     required this.amountCents,
     required this.entryType,
+    required this.recurrenceKind,
+    this.planId,
+    this.installmentIndex,
+    this.installmentTotal,
     required this.note,
     required this.occurredAt,
     required this.createdAt,
@@ -1911,6 +2846,16 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     map['category_id'] = Variable<int>(categoryId);
     map['amount_cents'] = Variable<int>(amountCents);
     map['entry_type'] = Variable<String>(entryType);
+    map['recurrence_kind'] = Variable<String>(recurrenceKind);
+    if (!nullToAbsent || planId != null) {
+      map['plan_id'] = Variable<int>(planId);
+    }
+    if (!nullToAbsent || installmentIndex != null) {
+      map['installment_index'] = Variable<int>(installmentIndex);
+    }
+    if (!nullToAbsent || installmentTotal != null) {
+      map['installment_total'] = Variable<int>(installmentTotal);
+    }
     map['note'] = Variable<String>(note);
     map['occurred_at'] = Variable<DateTime>(occurredAt);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -1923,6 +2868,16 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       categoryId: Value(categoryId),
       amountCents: Value(amountCents),
       entryType: Value(entryType),
+      recurrenceKind: Value(recurrenceKind),
+      planId: planId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(planId),
+      installmentIndex: installmentIndex == null && nullToAbsent
+          ? const Value.absent()
+          : Value(installmentIndex),
+      installmentTotal: installmentTotal == null && nullToAbsent
+          ? const Value.absent()
+          : Value(installmentTotal),
       note: Value(note),
       occurredAt: Value(occurredAt),
       createdAt: Value(createdAt),
@@ -1939,6 +2894,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       categoryId: serializer.fromJson<int>(json['categoryId']),
       amountCents: serializer.fromJson<int>(json['amountCents']),
       entryType: serializer.fromJson<String>(json['entryType']),
+      recurrenceKind: serializer.fromJson<String>(json['recurrenceKind']),
+      planId: serializer.fromJson<int?>(json['planId']),
+      installmentIndex: serializer.fromJson<int?>(json['installmentIndex']),
+      installmentTotal: serializer.fromJson<int?>(json['installmentTotal']),
       note: serializer.fromJson<String>(json['note']),
       occurredAt: serializer.fromJson<DateTime>(json['occurredAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -1952,6 +2911,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'categoryId': serializer.toJson<int>(categoryId),
       'amountCents': serializer.toJson<int>(amountCents),
       'entryType': serializer.toJson<String>(entryType),
+      'recurrenceKind': serializer.toJson<String>(recurrenceKind),
+      'planId': serializer.toJson<int?>(planId),
+      'installmentIndex': serializer.toJson<int?>(installmentIndex),
+      'installmentTotal': serializer.toJson<int?>(installmentTotal),
       'note': serializer.toJson<String>(note),
       'occurredAt': serializer.toJson<DateTime>(occurredAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -1963,6 +2926,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     int? categoryId,
     int? amountCents,
     String? entryType,
+    String? recurrenceKind,
+    Value<int?> planId = const Value.absent(),
+    Value<int?> installmentIndex = const Value.absent(),
+    Value<int?> installmentTotal = const Value.absent(),
     String? note,
     DateTime? occurredAt,
     DateTime? createdAt,
@@ -1971,6 +2938,14 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     categoryId: categoryId ?? this.categoryId,
     amountCents: amountCents ?? this.amountCents,
     entryType: entryType ?? this.entryType,
+    recurrenceKind: recurrenceKind ?? this.recurrenceKind,
+    planId: planId.present ? planId.value : this.planId,
+    installmentIndex: installmentIndex.present
+        ? installmentIndex.value
+        : this.installmentIndex,
+    installmentTotal: installmentTotal.present
+        ? installmentTotal.value
+        : this.installmentTotal,
     note: note ?? this.note,
     occurredAt: occurredAt ?? this.occurredAt,
     createdAt: createdAt ?? this.createdAt,
@@ -1985,6 +2960,16 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ? data.amountCents.value
           : this.amountCents,
       entryType: data.entryType.present ? data.entryType.value : this.entryType,
+      recurrenceKind: data.recurrenceKind.present
+          ? data.recurrenceKind.value
+          : this.recurrenceKind,
+      planId: data.planId.present ? data.planId.value : this.planId,
+      installmentIndex: data.installmentIndex.present
+          ? data.installmentIndex.value
+          : this.installmentIndex,
+      installmentTotal: data.installmentTotal.present
+          ? data.installmentTotal.value
+          : this.installmentTotal,
       note: data.note.present ? data.note.value : this.note,
       occurredAt: data.occurredAt.present
           ? data.occurredAt.value
@@ -2000,6 +2985,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('categoryId: $categoryId, ')
           ..write('amountCents: $amountCents, ')
           ..write('entryType: $entryType, ')
+          ..write('recurrenceKind: $recurrenceKind, ')
+          ..write('planId: $planId, ')
+          ..write('installmentIndex: $installmentIndex, ')
+          ..write('installmentTotal: $installmentTotal, ')
           ..write('note: $note, ')
           ..write('occurredAt: $occurredAt, ')
           ..write('createdAt: $createdAt')
@@ -2013,6 +3002,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     categoryId,
     amountCents,
     entryType,
+    recurrenceKind,
+    planId,
+    installmentIndex,
+    installmentTotal,
     note,
     occurredAt,
     createdAt,
@@ -2025,6 +3018,10 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.categoryId == this.categoryId &&
           other.amountCents == this.amountCents &&
           other.entryType == this.entryType &&
+          other.recurrenceKind == this.recurrenceKind &&
+          other.planId == this.planId &&
+          other.installmentIndex == this.installmentIndex &&
+          other.installmentTotal == this.installmentTotal &&
           other.note == this.note &&
           other.occurredAt == this.occurredAt &&
           other.createdAt == this.createdAt);
@@ -2035,6 +3032,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<int> categoryId;
   final Value<int> amountCents;
   final Value<String> entryType;
+  final Value<String> recurrenceKind;
+  final Value<int?> planId;
+  final Value<int?> installmentIndex;
+  final Value<int?> installmentTotal;
   final Value<String> note;
   final Value<DateTime> occurredAt;
   final Value<DateTime> createdAt;
@@ -2043,6 +3044,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.categoryId = const Value.absent(),
     this.amountCents = const Value.absent(),
     this.entryType = const Value.absent(),
+    this.recurrenceKind = const Value.absent(),
+    this.planId = const Value.absent(),
+    this.installmentIndex = const Value.absent(),
+    this.installmentTotal = const Value.absent(),
     this.note = const Value.absent(),
     this.occurredAt = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -2052,6 +3057,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     required int categoryId,
     required int amountCents,
     this.entryType = const Value.absent(),
+    this.recurrenceKind = const Value.absent(),
+    this.planId = const Value.absent(),
+    this.installmentIndex = const Value.absent(),
+    this.installmentTotal = const Value.absent(),
     this.note = const Value.absent(),
     required DateTime occurredAt,
     this.createdAt = const Value.absent(),
@@ -2063,6 +3072,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<int>? categoryId,
     Expression<int>? amountCents,
     Expression<String>? entryType,
+    Expression<String>? recurrenceKind,
+    Expression<int>? planId,
+    Expression<int>? installmentIndex,
+    Expression<int>? installmentTotal,
     Expression<String>? note,
     Expression<DateTime>? occurredAt,
     Expression<DateTime>? createdAt,
@@ -2072,6 +3085,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (categoryId != null) 'category_id': categoryId,
       if (amountCents != null) 'amount_cents': amountCents,
       if (entryType != null) 'entry_type': entryType,
+      if (recurrenceKind != null) 'recurrence_kind': recurrenceKind,
+      if (planId != null) 'plan_id': planId,
+      if (installmentIndex != null) 'installment_index': installmentIndex,
+      if (installmentTotal != null) 'installment_total': installmentTotal,
       if (note != null) 'note': note,
       if (occurredAt != null) 'occurred_at': occurredAt,
       if (createdAt != null) 'created_at': createdAt,
@@ -2083,6 +3100,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<int>? categoryId,
     Value<int>? amountCents,
     Value<String>? entryType,
+    Value<String>? recurrenceKind,
+    Value<int?>? planId,
+    Value<int?>? installmentIndex,
+    Value<int?>? installmentTotal,
     Value<String>? note,
     Value<DateTime>? occurredAt,
     Value<DateTime>? createdAt,
@@ -2092,6 +3113,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       categoryId: categoryId ?? this.categoryId,
       amountCents: amountCents ?? this.amountCents,
       entryType: entryType ?? this.entryType,
+      recurrenceKind: recurrenceKind ?? this.recurrenceKind,
+      planId: planId ?? this.planId,
+      installmentIndex: installmentIndex ?? this.installmentIndex,
+      installmentTotal: installmentTotal ?? this.installmentTotal,
       note: note ?? this.note,
       occurredAt: occurredAt ?? this.occurredAt,
       createdAt: createdAt ?? this.createdAt,
@@ -2113,6 +3138,18 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (entryType.present) {
       map['entry_type'] = Variable<String>(entryType.value);
     }
+    if (recurrenceKind.present) {
+      map['recurrence_kind'] = Variable<String>(recurrenceKind.value);
+    }
+    if (planId.present) {
+      map['plan_id'] = Variable<int>(planId.value);
+    }
+    if (installmentIndex.present) {
+      map['installment_index'] = Variable<int>(installmentIndex.value);
+    }
+    if (installmentTotal.present) {
+      map['installment_total'] = Variable<int>(installmentTotal.value);
+    }
     if (note.present) {
       map['note'] = Variable<String>(note.value);
     }
@@ -2132,6 +3169,10 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('categoryId: $categoryId, ')
           ..write('amountCents: $amountCents, ')
           ..write('entryType: $entryType, ')
+          ..write('recurrenceKind: $recurrenceKind, ')
+          ..write('planId: $planId, ')
+          ..write('installmentIndex: $installmentIndex, ')
+          ..write('installmentTotal: $installmentTotal, ')
           ..write('note: $note, ')
           ..write('occurredAt: $occurredAt, ')
           ..write('createdAt: $createdAt')
@@ -2195,6 +3236,17 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
     requiredDuringInsert: false,
     defaultValue: const Constant('sage'),
   );
+  static const VerificationMeta _photoPathMeta = const VerificationMeta(
+    'photoPath',
+  );
+  @override
+  late final GeneratedColumn<String> photoPath = GeneratedColumn<String>(
+    'photo_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _targetCentsMeta = const VerificationMeta(
     'targetCents',
   );
@@ -2219,6 +3271,18 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _highestMilestoneCelebratedMeta =
+      const VerificationMeta('highestMilestoneCelebrated');
+  @override
+  late final GeneratedColumn<int> highestMilestoneCelebrated =
+      GeneratedColumn<int>(
+        'highest_milestone_celebrated',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(0),
+      );
   static const VerificationMeta _budgetLimitCentsMeta = const VerificationMeta(
     'budgetLimitCents',
   );
@@ -2272,8 +3336,10 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
     name,
     iconKey,
     colorKey,
+    photoPath,
     targetCents,
     savedCents,
+    highestMilestoneCelebrated,
     budgetLimitCents,
     budgetCycle,
     targetDate,
@@ -2314,6 +3380,12 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
         colorKey.isAcceptableOrUnknown(data['color_key']!, _colorKeyMeta),
       );
     }
+    if (data.containsKey('photo_path')) {
+      context.handle(
+        _photoPathMeta,
+        photoPath.isAcceptableOrUnknown(data['photo_path']!, _photoPathMeta),
+      );
+    }
     if (data.containsKey('target_cents')) {
       context.handle(
         _targetCentsMeta,
@@ -2327,6 +3399,15 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
       context.handle(
         _savedCentsMeta,
         savedCents.isAcceptableOrUnknown(data['saved_cents']!, _savedCentsMeta),
+      );
+    }
+    if (data.containsKey('highest_milestone_celebrated')) {
+      context.handle(
+        _highestMilestoneCelebratedMeta,
+        highestMilestoneCelebrated.isAcceptableOrUnknown(
+          data['highest_milestone_celebrated']!,
+          _highestMilestoneCelebratedMeta,
+        ),
       );
     }
     if (data.containsKey('budget_limit_cents')) {
@@ -2384,6 +3465,10 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
         DriftSqlType.string,
         data['${effectivePrefix}color_key'],
       )!,
+      photoPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}photo_path'],
+      ),
       targetCents: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}target_cents'],
@@ -2391,6 +3476,10 @@ class $KeepJarsTable extends KeepJars with TableInfo<$KeepJarsTable, KeepJar> {
       savedCents: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}saved_cents'],
+      )!,
+      highestMilestoneCelebrated: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}highest_milestone_celebrated'],
       )!,
       budgetLimitCents: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -2423,9 +3512,15 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
   final String iconKey;
   final String colorKey;
 
+  /// Optional relative local file path (e.g. `jar_photos/jar_123.jpg`).
+  final String? photoPath;
+
   /// Optional goal target in integer minor units (0 = open-ended jar).
   final int targetCents;
   final int savedCents;
+
+  /// Highest celebrated milestone percentage (0, 25, 50, 75, or 100).
+  final int highestMilestoneCelebrated;
 
   /// Optional cycle budget allocated to this jar (auto-reserved from budget).
   final int budgetLimitCents;
@@ -2437,8 +3532,10 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
     required this.name,
     required this.iconKey,
     required this.colorKey,
+    this.photoPath,
     required this.targetCents,
     required this.savedCents,
+    required this.highestMilestoneCelebrated,
     required this.budgetLimitCents,
     required this.budgetCycle,
     this.targetDate,
@@ -2451,8 +3548,14 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
     map['name'] = Variable<String>(name);
     map['icon_key'] = Variable<String>(iconKey);
     map['color_key'] = Variable<String>(colorKey);
+    if (!nullToAbsent || photoPath != null) {
+      map['photo_path'] = Variable<String>(photoPath);
+    }
     map['target_cents'] = Variable<int>(targetCents);
     map['saved_cents'] = Variable<int>(savedCents);
+    map['highest_milestone_celebrated'] = Variable<int>(
+      highestMilestoneCelebrated,
+    );
     map['budget_limit_cents'] = Variable<int>(budgetLimitCents);
     map['budget_cycle'] = Variable<String>(budgetCycle);
     if (!nullToAbsent || targetDate != null) {
@@ -2468,8 +3571,12 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
       name: Value(name),
       iconKey: Value(iconKey),
       colorKey: Value(colorKey),
+      photoPath: photoPath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(photoPath),
       targetCents: Value(targetCents),
       savedCents: Value(savedCents),
+      highestMilestoneCelebrated: Value(highestMilestoneCelebrated),
       budgetLimitCents: Value(budgetLimitCents),
       budgetCycle: Value(budgetCycle),
       targetDate: targetDate == null && nullToAbsent
@@ -2489,8 +3596,12 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
       name: serializer.fromJson<String>(json['name']),
       iconKey: serializer.fromJson<String>(json['iconKey']),
       colorKey: serializer.fromJson<String>(json['colorKey']),
+      photoPath: serializer.fromJson<String?>(json['photoPath']),
       targetCents: serializer.fromJson<int>(json['targetCents']),
       savedCents: serializer.fromJson<int>(json['savedCents']),
+      highestMilestoneCelebrated: serializer.fromJson<int>(
+        json['highestMilestoneCelebrated'],
+      ),
       budgetLimitCents: serializer.fromJson<int>(json['budgetLimitCents']),
       budgetCycle: serializer.fromJson<String>(json['budgetCycle']),
       targetDate: serializer.fromJson<DateTime?>(json['targetDate']),
@@ -2505,8 +3616,12 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
       'name': serializer.toJson<String>(name),
       'iconKey': serializer.toJson<String>(iconKey),
       'colorKey': serializer.toJson<String>(colorKey),
+      'photoPath': serializer.toJson<String?>(photoPath),
       'targetCents': serializer.toJson<int>(targetCents),
       'savedCents': serializer.toJson<int>(savedCents),
+      'highestMilestoneCelebrated': serializer.toJson<int>(
+        highestMilestoneCelebrated,
+      ),
       'budgetLimitCents': serializer.toJson<int>(budgetLimitCents),
       'budgetCycle': serializer.toJson<String>(budgetCycle),
       'targetDate': serializer.toJson<DateTime?>(targetDate),
@@ -2519,8 +3634,10 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
     String? name,
     String? iconKey,
     String? colorKey,
+    Value<String?> photoPath = const Value.absent(),
     int? targetCents,
     int? savedCents,
+    int? highestMilestoneCelebrated,
     int? budgetLimitCents,
     String? budgetCycle,
     Value<DateTime?> targetDate = const Value.absent(),
@@ -2530,8 +3647,11 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
     name: name ?? this.name,
     iconKey: iconKey ?? this.iconKey,
     colorKey: colorKey ?? this.colorKey,
+    photoPath: photoPath.present ? photoPath.value : this.photoPath,
     targetCents: targetCents ?? this.targetCents,
     savedCents: savedCents ?? this.savedCents,
+    highestMilestoneCelebrated:
+        highestMilestoneCelebrated ?? this.highestMilestoneCelebrated,
     budgetLimitCents: budgetLimitCents ?? this.budgetLimitCents,
     budgetCycle: budgetCycle ?? this.budgetCycle,
     targetDate: targetDate.present ? targetDate.value : this.targetDate,
@@ -2543,12 +3663,16 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
       name: data.name.present ? data.name.value : this.name,
       iconKey: data.iconKey.present ? data.iconKey.value : this.iconKey,
       colorKey: data.colorKey.present ? data.colorKey.value : this.colorKey,
+      photoPath: data.photoPath.present ? data.photoPath.value : this.photoPath,
       targetCents: data.targetCents.present
           ? data.targetCents.value
           : this.targetCents,
       savedCents: data.savedCents.present
           ? data.savedCents.value
           : this.savedCents,
+      highestMilestoneCelebrated: data.highestMilestoneCelebrated.present
+          ? data.highestMilestoneCelebrated.value
+          : this.highestMilestoneCelebrated,
       budgetLimitCents: data.budgetLimitCents.present
           ? data.budgetLimitCents.value
           : this.budgetLimitCents,
@@ -2569,8 +3693,10 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
           ..write('name: $name, ')
           ..write('iconKey: $iconKey, ')
           ..write('colorKey: $colorKey, ')
+          ..write('photoPath: $photoPath, ')
           ..write('targetCents: $targetCents, ')
           ..write('savedCents: $savedCents, ')
+          ..write('highestMilestoneCelebrated: $highestMilestoneCelebrated, ')
           ..write('budgetLimitCents: $budgetLimitCents, ')
           ..write('budgetCycle: $budgetCycle, ')
           ..write('targetDate: $targetDate, ')
@@ -2585,8 +3711,10 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
     name,
     iconKey,
     colorKey,
+    photoPath,
     targetCents,
     savedCents,
+    highestMilestoneCelebrated,
     budgetLimitCents,
     budgetCycle,
     targetDate,
@@ -2600,8 +3728,10 @@ class KeepJar extends DataClass implements Insertable<KeepJar> {
           other.name == this.name &&
           other.iconKey == this.iconKey &&
           other.colorKey == this.colorKey &&
+          other.photoPath == this.photoPath &&
           other.targetCents == this.targetCents &&
           other.savedCents == this.savedCents &&
+          other.highestMilestoneCelebrated == this.highestMilestoneCelebrated &&
           other.budgetLimitCents == this.budgetLimitCents &&
           other.budgetCycle == this.budgetCycle &&
           other.targetDate == this.targetDate &&
@@ -2613,8 +3743,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
   final Value<String> name;
   final Value<String> iconKey;
   final Value<String> colorKey;
+  final Value<String?> photoPath;
   final Value<int> targetCents;
   final Value<int> savedCents;
+  final Value<int> highestMilestoneCelebrated;
   final Value<int> budgetLimitCents;
   final Value<String> budgetCycle;
   final Value<DateTime?> targetDate;
@@ -2624,8 +3756,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
     this.name = const Value.absent(),
     this.iconKey = const Value.absent(),
     this.colorKey = const Value.absent(),
+    this.photoPath = const Value.absent(),
     this.targetCents = const Value.absent(),
     this.savedCents = const Value.absent(),
+    this.highestMilestoneCelebrated = const Value.absent(),
     this.budgetLimitCents = const Value.absent(),
     this.budgetCycle = const Value.absent(),
     this.targetDate = const Value.absent(),
@@ -2636,8 +3770,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
     required String name,
     this.iconKey = const Value.absent(),
     this.colorKey = const Value.absent(),
+    this.photoPath = const Value.absent(),
     this.targetCents = const Value.absent(),
     this.savedCents = const Value.absent(),
+    this.highestMilestoneCelebrated = const Value.absent(),
     this.budgetLimitCents = const Value.absent(),
     this.budgetCycle = const Value.absent(),
     this.targetDate = const Value.absent(),
@@ -2648,8 +3784,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
     Expression<String>? name,
     Expression<String>? iconKey,
     Expression<String>? colorKey,
+    Expression<String>? photoPath,
     Expression<int>? targetCents,
     Expression<int>? savedCents,
+    Expression<int>? highestMilestoneCelebrated,
     Expression<int>? budgetLimitCents,
     Expression<String>? budgetCycle,
     Expression<DateTime>? targetDate,
@@ -2660,8 +3798,11 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
       if (name != null) 'name': name,
       if (iconKey != null) 'icon_key': iconKey,
       if (colorKey != null) 'color_key': colorKey,
+      if (photoPath != null) 'photo_path': photoPath,
       if (targetCents != null) 'target_cents': targetCents,
       if (savedCents != null) 'saved_cents': savedCents,
+      if (highestMilestoneCelebrated != null)
+        'highest_milestone_celebrated': highestMilestoneCelebrated,
       if (budgetLimitCents != null) 'budget_limit_cents': budgetLimitCents,
       if (budgetCycle != null) 'budget_cycle': budgetCycle,
       if (targetDate != null) 'target_date': targetDate,
@@ -2674,8 +3815,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
     Value<String>? name,
     Value<String>? iconKey,
     Value<String>? colorKey,
+    Value<String?>? photoPath,
     Value<int>? targetCents,
     Value<int>? savedCents,
+    Value<int>? highestMilestoneCelebrated,
     Value<int>? budgetLimitCents,
     Value<String>? budgetCycle,
     Value<DateTime?>? targetDate,
@@ -2686,8 +3829,11 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
       name: name ?? this.name,
       iconKey: iconKey ?? this.iconKey,
       colorKey: colorKey ?? this.colorKey,
+      photoPath: photoPath ?? this.photoPath,
       targetCents: targetCents ?? this.targetCents,
       savedCents: savedCents ?? this.savedCents,
+      highestMilestoneCelebrated:
+          highestMilestoneCelebrated ?? this.highestMilestoneCelebrated,
       budgetLimitCents: budgetLimitCents ?? this.budgetLimitCents,
       budgetCycle: budgetCycle ?? this.budgetCycle,
       targetDate: targetDate ?? this.targetDate,
@@ -2710,11 +3856,19 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
     if (colorKey.present) {
       map['color_key'] = Variable<String>(colorKey.value);
     }
+    if (photoPath.present) {
+      map['photo_path'] = Variable<String>(photoPath.value);
+    }
     if (targetCents.present) {
       map['target_cents'] = Variable<int>(targetCents.value);
     }
     if (savedCents.present) {
       map['saved_cents'] = Variable<int>(savedCents.value);
+    }
+    if (highestMilestoneCelebrated.present) {
+      map['highest_milestone_celebrated'] = Variable<int>(
+        highestMilestoneCelebrated.value,
+      );
     }
     if (budgetLimitCents.present) {
       map['budget_limit_cents'] = Variable<int>(budgetLimitCents.value);
@@ -2738,8 +3892,10 @@ class KeepJarsCompanion extends UpdateCompanion<KeepJar> {
           ..write('name: $name, ')
           ..write('iconKey: $iconKey, ')
           ..write('colorKey: $colorKey, ')
+          ..write('photoPath: $photoPath, ')
           ..write('targetCents: $targetCents, ')
           ..write('savedCents: $savedCents, ')
+          ..write('highestMilestoneCelebrated: $highestMilestoneCelebrated, ')
           ..write('budgetLimitCents: $budgetLimitCents, ')
           ..write('budgetCycle: $budgetCycle, ')
           ..write('targetDate: $targetDate, ')
@@ -3107,6 +4263,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $UserProfilesTable userProfiles = $UserProfilesTable(this);
   late final $CategoriesTable categories = $CategoriesTable(this);
+  late final $RecurringPlansTable recurringPlans = $RecurringPlansTable(this);
   late final $TransactionsTable transactions = $TransactionsTable(this);
   late final $KeepJarsTable keepJars = $KeepJarsTable(this);
   late final $JarEntriesTable jarEntries = $JarEntriesTable(this);
@@ -3117,6 +4274,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final Index idxTransactionsCategoryId = Index(
     'idx_transactions_category_id',
     'CREATE INDEX idx_transactions_category_id ON transactions (category_id)',
+  );
+  late final Index idxTransactionsPlanId = Index(
+    'idx_transactions_plan_id',
+    'CREATE INDEX idx_transactions_plan_id ON transactions (plan_id)',
   );
   late final Index idxJarEntriesJarId = Index(
     'idx_jar_entries_jar_id',
@@ -3133,16 +4294,25 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     userProfiles,
     categories,
+    recurringPlans,
     transactions,
     keepJars,
     jarEntries,
     idxTransactionsOccurredAt,
     idxTransactionsCategoryId,
+    idxTransactionsPlanId,
     idxJarEntriesJarId,
     idxJarEntriesOccurredAt,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'recurring_plans',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('transactions', kind: UpdateKind.update)],
+    ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'keep_jars',
@@ -3565,6 +4735,7 @@ typedef $$CategoriesTableCreateCompanionBuilder =
       required String name,
       Value<String> iconKey,
       Value<String> colorKey,
+      Value<String?> colorHex,
       Value<int> budgetLimitCents,
       Value<String> budgetCycle,
       Value<bool> isRecurring,
@@ -3581,6 +4752,7 @@ typedef $$CategoriesTableUpdateCompanionBuilder =
       Value<String> name,
       Value<String> iconKey,
       Value<String> colorKey,
+      Value<String?> colorHex,
       Value<int> budgetLimitCents,
       Value<String> budgetCycle,
       Value<bool> isRecurring,
@@ -3595,6 +4767,24 @@ typedef $$CategoriesTableUpdateCompanionBuilder =
 final class $$CategoriesTableReferences
     extends BaseReferences<_$AppDatabase, $CategoriesTable, Category> {
   $$CategoriesTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$RecurringPlansTable, List<RecurringPlan>>
+  _recurringPlansRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.recurringPlans,
+    aliasName: 'categories__id__recurring_plans__category_id',
+  );
+
+  $$RecurringPlansTableProcessedTableManager get recurringPlansRefs {
+    final manager = $$RecurringPlansTableTableManager(
+      $_db,
+      $_db.recurringPlans,
+    ).filter((f) => f.categoryId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_recurringPlansRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 
   static MultiTypedResultKey<$TransactionsTable, List<Transaction>>
   _transactionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
@@ -3644,6 +4834,11 @@ class $$CategoriesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get colorHex => $composableBuilder(
+    column: $table.colorHex,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get budgetLimitCents => $composableBuilder(
     column: $table.budgetLimitCents,
     builder: (column) => ColumnFilters(column),
@@ -3688,6 +4883,31 @@ class $$CategoriesTableFilterComposer
     column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
+
+  Expression<bool> recurringPlansRefs(
+    Expression<bool> Function($$RecurringPlansTableFilterComposer f) f,
+  ) {
+    final $$RecurringPlansTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.recurringPlans,
+      getReferencedColumn: (t) => t.categoryId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringPlansTableFilterComposer(
+            $db: $db,
+            $table: $db.recurringPlans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 
   Expression<bool> transactionsRefs(
     Expression<bool> Function($$TransactionsTableFilterComposer f) f,
@@ -3741,6 +4961,11 @@ class $$CategoriesTableOrderingComposer
 
   ColumnOrderings<String> get colorKey => $composableBuilder(
     column: $table.colorKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get colorHex => $composableBuilder(
+    column: $table.colorHex,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3811,6 +5036,9 @@ class $$CategoriesTableAnnotationComposer
   GeneratedColumn<String> get colorKey =>
       $composableBuilder(column: $table.colorKey, builder: (column) => column);
 
+  GeneratedColumn<String> get colorHex =>
+      $composableBuilder(column: $table.colorHex, builder: (column) => column);
+
   GeneratedColumn<int> get budgetLimitCents => $composableBuilder(
     column: $table.budgetLimitCents,
     builder: (column) => column,
@@ -3854,6 +5082,31 @@ class $$CategoriesTableAnnotationComposer
   GeneratedColumn<int> get sortOrder =>
       $composableBuilder(column: $table.sortOrder, builder: (column) => column);
 
+  Expression<T> recurringPlansRefs<T extends Object>(
+    Expression<T> Function($$RecurringPlansTableAnnotationComposer a) f,
+  ) {
+    final $$RecurringPlansTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.recurringPlans,
+      getReferencedColumn: (t) => t.categoryId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringPlansTableAnnotationComposer(
+            $db: $db,
+            $table: $db.recurringPlans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> transactionsRefs<T extends Object>(
     Expression<T> Function($$TransactionsTableAnnotationComposer a) f,
   ) {
@@ -3893,7 +5146,10 @@ class $$CategoriesTableTableManager
           $$CategoriesTableUpdateCompanionBuilder,
           (Category, $$CategoriesTableReferences),
           Category,
-          PrefetchHooks Function({bool transactionsRefs})
+          PrefetchHooks Function({
+            bool recurringPlansRefs,
+            bool transactionsRefs,
+          })
         > {
   $$CategoriesTableTableManager(_$AppDatabase db, $CategoriesTable table)
     : super(
@@ -3912,6 +5168,7 @@ class $$CategoriesTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String> iconKey = const Value.absent(),
                 Value<String> colorKey = const Value.absent(),
+                Value<String?> colorHex = const Value.absent(),
                 Value<int> budgetLimitCents = const Value.absent(),
                 Value<String> budgetCycle = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
@@ -3926,6 +5183,7 @@ class $$CategoriesTableTableManager
                 name: name,
                 iconKey: iconKey,
                 colorKey: colorKey,
+                colorHex: colorHex,
                 budgetLimitCents: budgetLimitCents,
                 budgetCycle: budgetCycle,
                 isRecurring: isRecurring,
@@ -3942,6 +5200,7 @@ class $$CategoriesTableTableManager
                 required String name,
                 Value<String> iconKey = const Value.absent(),
                 Value<String> colorKey = const Value.absent(),
+                Value<String?> colorHex = const Value.absent(),
                 Value<int> budgetLimitCents = const Value.absent(),
                 Value<String> budgetCycle = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
@@ -3956,6 +5215,7 @@ class $$CategoriesTableTableManager
                 name: name,
                 iconKey: iconKey,
                 colorKey: colorKey,
+                colorHex: colorHex,
                 budgetLimitCents: budgetLimitCents,
                 budgetCycle: budgetCycle,
                 isRecurring: isRecurring,
@@ -3974,36 +5234,63 @@ class $$CategoriesTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({transactionsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (transactionsRefs) db.transactions],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (transactionsRefs)
-                    await $_getPrefetchedData<
-                      Category,
-                      $CategoriesTable,
-                      Transaction
-                    >(
-                      currentTable: table,
-                      referencedTable: $$CategoriesTableReferences
-                          ._transactionsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$CategoriesTableReferences(
-                            db,
-                            table,
-                            p0,
-                          ).transactionsRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.categoryId == item.id),
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({recurringPlansRefs = false, transactionsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (recurringPlansRefs) db.recurringPlans,
+                    if (transactionsRefs) db.transactions,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (recurringPlansRefs)
+                        await $_getPrefetchedData<
+                          Category,
+                          $CategoriesTable,
+                          RecurringPlan
+                        >(
+                          currentTable: table,
+                          referencedTable: $$CategoriesTableReferences
+                              ._recurringPlansRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$CategoriesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).recurringPlansRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.categoryId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (transactionsRefs)
+                        await $_getPrefetchedData<
+                          Category,
+                          $CategoriesTable,
+                          Transaction
+                        >(
+                          currentTable: table,
+                          referencedTable: $$CategoriesTableReferences
+                              ._transactionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$CategoriesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.categoryId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -4020,7 +5307,579 @@ typedef $$CategoriesTableProcessedTableManager =
       $$CategoriesTableUpdateCompanionBuilder,
       (Category, $$CategoriesTableReferences),
       Category,
-      PrefetchHooks Function({bool transactionsRefs})
+      PrefetchHooks Function({bool recurringPlansRefs, bool transactionsRefs})
+    >;
+typedef $$RecurringPlansTableCreateCompanionBuilder =
+    RecurringPlansCompanion Function({
+      Value<int> id,
+      required String planKind,
+      required int categoryId,
+      required int amountCents,
+      Value<int> totalAmountCents,
+      Value<String> cadence,
+      Value<int?> totalInstallments,
+      Value<int> anchorDay,
+      Value<String> note,
+      required DateTime startDate,
+      Value<DateTime?> lastGeneratedAt,
+      Value<bool> isActive,
+      Value<DateTime> createdAt,
+    });
+typedef $$RecurringPlansTableUpdateCompanionBuilder =
+    RecurringPlansCompanion Function({
+      Value<int> id,
+      Value<String> planKind,
+      Value<int> categoryId,
+      Value<int> amountCents,
+      Value<int> totalAmountCents,
+      Value<String> cadence,
+      Value<int?> totalInstallments,
+      Value<int> anchorDay,
+      Value<String> note,
+      Value<DateTime> startDate,
+      Value<DateTime?> lastGeneratedAt,
+      Value<bool> isActive,
+      Value<DateTime> createdAt,
+    });
+
+final class $$RecurringPlansTableReferences
+    extends BaseReferences<_$AppDatabase, $RecurringPlansTable, RecurringPlan> {
+  $$RecurringPlansTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $CategoriesTable _categoryIdTable(_$AppDatabase db) =>
+      db.categories.createAlias('recurring_plans__category_id__categories__id');
+
+  $$CategoriesTableProcessedTableManager get categoryId {
+    final $_column = $_itemColumn<int>('category_id')!;
+
+    final manager = $$CategoriesTableTableManager(
+      $_db,
+      $_db.categories,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_categoryIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<$TransactionsTable, List<Transaction>>
+  _transactionsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.transactions,
+    aliasName: 'recurring_plans__id__transactions__plan_id',
+  );
+
+  $$TransactionsTableProcessedTableManager get transactionsRefs {
+    final manager = $$TransactionsTableTableManager(
+      $_db,
+      $_db.transactions,
+    ).filter((f) => f.planId.id.sqlEquals($_itemColumn<int>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_transactionsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$RecurringPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $RecurringPlansTable> {
+  $$RecurringPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get planKind => $composableBuilder(
+    column: $table.planKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalAmountCents => $composableBuilder(
+    column: $table.totalAmountCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cadence => $composableBuilder(
+    column: $table.cadence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get totalInstallments => $composableBuilder(
+    column: $table.totalInstallments,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get anchorDay => $composableBuilder(
+    column: $table.anchorDay,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastGeneratedAt => $composableBuilder(
+    column: $table.lastGeneratedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$CategoriesTableFilterComposer get categoryId {
+    final $$CategoriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryId,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableFilterComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<bool> transactionsRefs(
+    Expression<bool> Function($$TransactionsTableFilterComposer f) f,
+  ) {
+    final $$TransactionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.planId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableFilterComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$RecurringPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $RecurringPlansTable> {
+  $$RecurringPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get planKind => $composableBuilder(
+    column: $table.planKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalAmountCents => $composableBuilder(
+    column: $table.totalAmountCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cadence => $composableBuilder(
+    column: $table.cadence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get totalInstallments => $composableBuilder(
+    column: $table.totalInstallments,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get anchorDay => $composableBuilder(
+    column: $table.anchorDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastGeneratedAt => $composableBuilder(
+    column: $table.lastGeneratedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isActive => $composableBuilder(
+    column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$CategoriesTableOrderingComposer get categoryId {
+    final $$CategoriesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryId,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableOrderingComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$RecurringPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RecurringPlansTable> {
+  $$RecurringPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get planKind =>
+      $composableBuilder(column: $table.planKind, builder: (column) => column);
+
+  GeneratedColumn<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get totalAmountCents => $composableBuilder(
+    column: $table.totalAmountCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cadence =>
+      $composableBuilder(column: $table.cadence, builder: (column) => column);
+
+  GeneratedColumn<int> get totalInstallments => $composableBuilder(
+    column: $table.totalInstallments,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get anchorDay =>
+      $composableBuilder(column: $table.anchorDay, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get startDate =>
+      $composableBuilder(column: $table.startDate, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastGeneratedAt => $composableBuilder(
+    column: $table.lastGeneratedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isActive =>
+      $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  $$CategoriesTableAnnotationComposer get categoryId {
+    final $$CategoriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.categoryId,
+      referencedTable: $db.categories,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$CategoriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.categories,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  Expression<T> transactionsRefs<T extends Object>(
+    Expression<T> Function($$TransactionsTableAnnotationComposer a) f,
+  ) {
+    final $$TransactionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.transactions,
+      getReferencedColumn: (t) => t.planId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TransactionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.transactions,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$RecurringPlansTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RecurringPlansTable,
+          RecurringPlan,
+          $$RecurringPlansTableFilterComposer,
+          $$RecurringPlansTableOrderingComposer,
+          $$RecurringPlansTableAnnotationComposer,
+          $$RecurringPlansTableCreateCompanionBuilder,
+          $$RecurringPlansTableUpdateCompanionBuilder,
+          (RecurringPlan, $$RecurringPlansTableReferences),
+          RecurringPlan,
+          PrefetchHooks Function({bool categoryId, bool transactionsRefs})
+        > {
+  $$RecurringPlansTableTableManager(
+    _$AppDatabase db,
+    $RecurringPlansTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RecurringPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RecurringPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RecurringPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> planKind = const Value.absent(),
+                Value<int> categoryId = const Value.absent(),
+                Value<int> amountCents = const Value.absent(),
+                Value<int> totalAmountCents = const Value.absent(),
+                Value<String> cadence = const Value.absent(),
+                Value<int?> totalInstallments = const Value.absent(),
+                Value<int> anchorDay = const Value.absent(),
+                Value<String> note = const Value.absent(),
+                Value<DateTime> startDate = const Value.absent(),
+                Value<DateTime?> lastGeneratedAt = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => RecurringPlansCompanion(
+                id: id,
+                planKind: planKind,
+                categoryId: categoryId,
+                amountCents: amountCents,
+                totalAmountCents: totalAmountCents,
+                cadence: cadence,
+                totalInstallments: totalInstallments,
+                anchorDay: anchorDay,
+                note: note,
+                startDate: startDate,
+                lastGeneratedAt: lastGeneratedAt,
+                isActive: isActive,
+                createdAt: createdAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String planKind,
+                required int categoryId,
+                required int amountCents,
+                Value<int> totalAmountCents = const Value.absent(),
+                Value<String> cadence = const Value.absent(),
+                Value<int?> totalInstallments = const Value.absent(),
+                Value<int> anchorDay = const Value.absent(),
+                Value<String> note = const Value.absent(),
+                required DateTime startDate,
+                Value<DateTime?> lastGeneratedAt = const Value.absent(),
+                Value<bool> isActive = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+              }) => RecurringPlansCompanion.insert(
+                id: id,
+                planKind: planKind,
+                categoryId: categoryId,
+                amountCents: amountCents,
+                totalAmountCents: totalAmountCents,
+                cadence: cadence,
+                totalInstallments: totalInstallments,
+                anchorDay: anchorDay,
+                note: note,
+                startDate: startDate,
+                lastGeneratedAt: lastGeneratedAt,
+                isActive: isActive,
+                createdAt: createdAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$RecurringPlansTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({categoryId = false, transactionsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (transactionsRefs) db.transactions,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (categoryId) {
+                          state =
+                              state.withJoin(
+                                    currentTable: table,
+                                    currentColumn: table.categoryId,
+                                    referencedTable:
+                                        $$RecurringPlansTableReferences
+                                            ._categoryIdTable(db),
+                                    referencedColumn:
+                                        $$RecurringPlansTableReferences
+                                            ._categoryIdTable(db)
+                                            .id,
+                                  )
+                                  as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (transactionsRefs)
+                        await $_getPrefetchedData<
+                          RecurringPlan,
+                          $RecurringPlansTable,
+                          Transaction
+                        >(
+                          currentTable: table,
+                          referencedTable: $$RecurringPlansTableReferences
+                              ._transactionsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$RecurringPlansTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).transactionsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.planId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$RecurringPlansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RecurringPlansTable,
+      RecurringPlan,
+      $$RecurringPlansTableFilterComposer,
+      $$RecurringPlansTableOrderingComposer,
+      $$RecurringPlansTableAnnotationComposer,
+      $$RecurringPlansTableCreateCompanionBuilder,
+      $$RecurringPlansTableUpdateCompanionBuilder,
+      (RecurringPlan, $$RecurringPlansTableReferences),
+      RecurringPlan,
+      PrefetchHooks Function({bool categoryId, bool transactionsRefs})
     >;
 typedef $$TransactionsTableCreateCompanionBuilder =
     TransactionsCompanion Function({
@@ -4028,6 +5887,10 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       required int categoryId,
       required int amountCents,
       Value<String> entryType,
+      Value<String> recurrenceKind,
+      Value<int?> planId,
+      Value<int?> installmentIndex,
+      Value<int?> installmentTotal,
       Value<String> note,
       required DateTime occurredAt,
       Value<DateTime> createdAt,
@@ -4038,6 +5901,10 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<int> categoryId,
       Value<int> amountCents,
       Value<String> entryType,
+      Value<String> recurrenceKind,
+      Value<int?> planId,
+      Value<int?> installmentIndex,
+      Value<int?> installmentTotal,
       Value<String> note,
       Value<DateTime> occurredAt,
       Value<DateTime> createdAt,
@@ -4058,6 +5925,24 @@ final class $$TransactionsTableReferences
       $_db.categories,
     ).filter((f) => f.id.sqlEquals($_column));
     final item = $_typedResult.readTableOrNull(_categoryIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $RecurringPlansTable _planIdTable(_$AppDatabase db) => db
+      .recurringPlans
+      .createAlias('transactions__plan_id__recurring_plans__id');
+
+  $$RecurringPlansTableProcessedTableManager? get planId {
+    final $_column = $_itemColumn<int>('plan_id');
+    if ($_column == null) return null;
+    final manager = $$RecurringPlansTableTableManager(
+      $_db,
+      $_db.recurringPlans,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_planIdTable($_db));
     if (item == null) return manager;
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: [item]),
@@ -4086,6 +5971,21 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<String> get entryType => $composableBuilder(
     column: $table.entryType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recurrenceKind => $composableBuilder(
+    column: $table.recurrenceKind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get installmentIndex => $composableBuilder(
+    column: $table.installmentIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get installmentTotal => $composableBuilder(
+    column: $table.installmentTotal,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4126,6 +6026,29 @@ class $$TransactionsTableFilterComposer
     );
     return composer;
   }
+
+  $$RecurringPlansTableFilterComposer get planId {
+    final $$RecurringPlansTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.planId,
+      referencedTable: $db.recurringPlans,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringPlansTableFilterComposer(
+            $db: $db,
+            $table: $db.recurringPlans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$TransactionsTableOrderingComposer
@@ -4149,6 +6072,21 @@ class $$TransactionsTableOrderingComposer
 
   ColumnOrderings<String> get entryType => $composableBuilder(
     column: $table.entryType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recurrenceKind => $composableBuilder(
+    column: $table.recurrenceKind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get installmentIndex => $composableBuilder(
+    column: $table.installmentIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get installmentTotal => $composableBuilder(
+    column: $table.installmentTotal,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -4189,6 +6127,29 @@ class $$TransactionsTableOrderingComposer
     );
     return composer;
   }
+
+  $$RecurringPlansTableOrderingComposer get planId {
+    final $$RecurringPlansTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.planId,
+      referencedTable: $db.recurringPlans,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringPlansTableOrderingComposer(
+            $db: $db,
+            $table: $db.recurringPlans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$TransactionsTableAnnotationComposer
@@ -4210,6 +6171,21 @@ class $$TransactionsTableAnnotationComposer
 
   GeneratedColumn<String> get entryType =>
       $composableBuilder(column: $table.entryType, builder: (column) => column);
+
+  GeneratedColumn<String> get recurrenceKind => $composableBuilder(
+    column: $table.recurrenceKind,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get installmentIndex => $composableBuilder(
+    column: $table.installmentIndex,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get installmentTotal => $composableBuilder(
+    column: $table.installmentTotal,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get note =>
       $composableBuilder(column: $table.note, builder: (column) => column);
@@ -4244,6 +6220,29 @@ class $$TransactionsTableAnnotationComposer
     );
     return composer;
   }
+
+  $$RecurringPlansTableAnnotationComposer get planId {
+    final $$RecurringPlansTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.planId,
+      referencedTable: $db.recurringPlans,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$RecurringPlansTableAnnotationComposer(
+            $db: $db,
+            $table: $db.recurringPlans,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
 }
 
 class $$TransactionsTableTableManager
@@ -4259,7 +6258,7 @@ class $$TransactionsTableTableManager
           $$TransactionsTableUpdateCompanionBuilder,
           (Transaction, $$TransactionsTableReferences),
           Transaction,
-          PrefetchHooks Function({bool categoryId})
+          PrefetchHooks Function({bool categoryId, bool planId})
         > {
   $$TransactionsTableTableManager(_$AppDatabase db, $TransactionsTable table)
     : super(
@@ -4278,6 +6277,10 @@ class $$TransactionsTableTableManager
                 Value<int> categoryId = const Value.absent(),
                 Value<int> amountCents = const Value.absent(),
                 Value<String> entryType = const Value.absent(),
+                Value<String> recurrenceKind = const Value.absent(),
+                Value<int?> planId = const Value.absent(),
+                Value<int?> installmentIndex = const Value.absent(),
+                Value<int?> installmentTotal = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 Value<DateTime> occurredAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -4286,6 +6289,10 @@ class $$TransactionsTableTableManager
                 categoryId: categoryId,
                 amountCents: amountCents,
                 entryType: entryType,
+                recurrenceKind: recurrenceKind,
+                planId: planId,
+                installmentIndex: installmentIndex,
+                installmentTotal: installmentTotal,
                 note: note,
                 occurredAt: occurredAt,
                 createdAt: createdAt,
@@ -4296,6 +6303,10 @@ class $$TransactionsTableTableManager
                 required int categoryId,
                 required int amountCents,
                 Value<String> entryType = const Value.absent(),
+                Value<String> recurrenceKind = const Value.absent(),
+                Value<int?> planId = const Value.absent(),
+                Value<int?> installmentIndex = const Value.absent(),
+                Value<int?> installmentTotal = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 required DateTime occurredAt,
                 Value<DateTime> createdAt = const Value.absent(),
@@ -4304,6 +6315,10 @@ class $$TransactionsTableTableManager
                 categoryId: categoryId,
                 amountCents: amountCents,
                 entryType: entryType,
+                recurrenceKind: recurrenceKind,
+                planId: planId,
+                installmentIndex: installmentIndex,
+                installmentTotal: installmentTotal,
                 note: note,
                 occurredAt: occurredAt,
                 createdAt: createdAt,
@@ -4316,7 +6331,7 @@ class $$TransactionsTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({categoryId = false}) {
+          prefetchHooksCallback: ({categoryId = false, planId = false}) {
             return PrefetchHooks(
               db: db,
               explicitlyWatchedTables: [],
@@ -4349,6 +6364,19 @@ class $$TransactionsTableTableManager
                               )
                               as T;
                     }
+                    if (planId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.planId,
+                                referencedTable: $$TransactionsTableReferences
+                                    ._planIdTable(db),
+                                referencedColumn: $$TransactionsTableReferences
+                                    ._planIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
 
                     return state;
                   },
@@ -4373,7 +6401,7 @@ typedef $$TransactionsTableProcessedTableManager =
       $$TransactionsTableUpdateCompanionBuilder,
       (Transaction, $$TransactionsTableReferences),
       Transaction,
-      PrefetchHooks Function({bool categoryId})
+      PrefetchHooks Function({bool categoryId, bool planId})
     >;
 typedef $$KeepJarsTableCreateCompanionBuilder =
     KeepJarsCompanion Function({
@@ -4381,8 +6409,10 @@ typedef $$KeepJarsTableCreateCompanionBuilder =
       required String name,
       Value<String> iconKey,
       Value<String> colorKey,
+      Value<String?> photoPath,
       Value<int> targetCents,
       Value<int> savedCents,
+      Value<int> highestMilestoneCelebrated,
       Value<int> budgetLimitCents,
       Value<String> budgetCycle,
       Value<DateTime?> targetDate,
@@ -4394,8 +6424,10 @@ typedef $$KeepJarsTableUpdateCompanionBuilder =
       Value<String> name,
       Value<String> iconKey,
       Value<String> colorKey,
+      Value<String?> photoPath,
       Value<int> targetCents,
       Value<int> savedCents,
+      Value<int> highestMilestoneCelebrated,
       Value<int> budgetLimitCents,
       Value<String> budgetCycle,
       Value<DateTime?> targetDate,
@@ -4454,6 +6486,11 @@ class $$KeepJarsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get photoPath => $composableBuilder(
+    column: $table.photoPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get targetCents => $composableBuilder(
     column: $table.targetCents,
     builder: (column) => ColumnFilters(column),
@@ -4461,6 +6498,11 @@ class $$KeepJarsTableFilterComposer
 
   ColumnFilters<int> get savedCents => $composableBuilder(
     column: $table.savedCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get highestMilestoneCelebrated => $composableBuilder(
+    column: $table.highestMilestoneCelebrated,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4539,6 +6581,11 @@ class $$KeepJarsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get photoPath => $composableBuilder(
+    column: $table.photoPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get targetCents => $composableBuilder(
     column: $table.targetCents,
     builder: (column) => ColumnOrderings(column),
@@ -4546,6 +6593,11 @@ class $$KeepJarsTableOrderingComposer
 
   ColumnOrderings<int> get savedCents => $composableBuilder(
     column: $table.savedCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get highestMilestoneCelebrated => $composableBuilder(
+    column: $table.highestMilestoneCelebrated,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -4591,6 +6643,9 @@ class $$KeepJarsTableAnnotationComposer
   GeneratedColumn<String> get colorKey =>
       $composableBuilder(column: $table.colorKey, builder: (column) => column);
 
+  GeneratedColumn<String> get photoPath =>
+      $composableBuilder(column: $table.photoPath, builder: (column) => column);
+
   GeneratedColumn<int> get targetCents => $composableBuilder(
     column: $table.targetCents,
     builder: (column) => column,
@@ -4598,6 +6653,11 @@ class $$KeepJarsTableAnnotationComposer
 
   GeneratedColumn<int> get savedCents => $composableBuilder(
     column: $table.savedCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get highestMilestoneCelebrated => $composableBuilder(
+    column: $table.highestMilestoneCelebrated,
     builder: (column) => column,
   );
 
@@ -4677,8 +6737,10 @@ class $$KeepJarsTableTableManager
                 Value<String> name = const Value.absent(),
                 Value<String> iconKey = const Value.absent(),
                 Value<String> colorKey = const Value.absent(),
+                Value<String?> photoPath = const Value.absent(),
                 Value<int> targetCents = const Value.absent(),
                 Value<int> savedCents = const Value.absent(),
+                Value<int> highestMilestoneCelebrated = const Value.absent(),
                 Value<int> budgetLimitCents = const Value.absent(),
                 Value<String> budgetCycle = const Value.absent(),
                 Value<DateTime?> targetDate = const Value.absent(),
@@ -4688,8 +6750,10 @@ class $$KeepJarsTableTableManager
                 name: name,
                 iconKey: iconKey,
                 colorKey: colorKey,
+                photoPath: photoPath,
                 targetCents: targetCents,
                 savedCents: savedCents,
+                highestMilestoneCelebrated: highestMilestoneCelebrated,
                 budgetLimitCents: budgetLimitCents,
                 budgetCycle: budgetCycle,
                 targetDate: targetDate,
@@ -4701,8 +6765,10 @@ class $$KeepJarsTableTableManager
                 required String name,
                 Value<String> iconKey = const Value.absent(),
                 Value<String> colorKey = const Value.absent(),
+                Value<String?> photoPath = const Value.absent(),
                 Value<int> targetCents = const Value.absent(),
                 Value<int> savedCents = const Value.absent(),
+                Value<int> highestMilestoneCelebrated = const Value.absent(),
                 Value<int> budgetLimitCents = const Value.absent(),
                 Value<String> budgetCycle = const Value.absent(),
                 Value<DateTime?> targetDate = const Value.absent(),
@@ -4712,8 +6778,10 @@ class $$KeepJarsTableTableManager
                 name: name,
                 iconKey: iconKey,
                 colorKey: colorKey,
+                photoPath: photoPath,
                 targetCents: targetCents,
                 savedCents: savedCents,
+                highestMilestoneCelebrated: highestMilestoneCelebrated,
                 budgetLimitCents: budgetLimitCents,
                 budgetCycle: budgetCycle,
                 targetDate: targetDate,
@@ -5097,6 +7165,8 @@ class $AppDatabaseManager {
       $$UserProfilesTableTableManager(_db, _db.userProfiles);
   $$CategoriesTableTableManager get categories =>
       $$CategoriesTableTableManager(_db, _db.categories);
+  $$RecurringPlansTableTableManager get recurringPlans =>
+      $$RecurringPlansTableTableManager(_db, _db.recurringPlans);
   $$TransactionsTableTableManager get transactions =>
       $$TransactionsTableTableManager(_db, _db.transactions);
   $$KeepJarsTableTableManager get keepJars =>

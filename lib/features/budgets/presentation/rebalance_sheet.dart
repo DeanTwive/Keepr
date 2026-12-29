@@ -165,15 +165,17 @@ class _RebalanceSheetBodyState extends ConsumerState<_RebalanceSheetBody> {
                         side: BorderSide(color: colors.borderSubtle),
                       ),
                       leading: CircleAvatar(
-                        backgroundColor: CategoryCatalog.containerColorFor(
-                          donor.category.colorKey,
-                          brightness,
+                        backgroundColor: CategoryCatalog.resolveContainerColor(
+                          colorKey: donor.category.colorKey,
+                          colorHex: donor.category.colorHex,
+                          brightness: brightness,
                         ),
                         child: Icon(
                           CategoryCatalog.iconFor(donor.category.iconKey),
-                          color: CategoryCatalog.colorFor(
-                            donor.category.colorKey,
-                            brightness,
+                          color: CategoryCatalog.resolveColor(
+                            colorKey: donor.category.colorKey,
+                            colorHex: donor.category.colorHex,
+                            brightness: brightness,
                           ),
                           size: 20,
                         ),

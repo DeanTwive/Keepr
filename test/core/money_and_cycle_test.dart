@@ -20,6 +20,33 @@ void main() {
       expect(MoneyFormatter.formatCompact(200000, php), '2k');
       expect(MoneyFormatter.formatCompact(150000, php), '1.5k');
       expect(MoneyFormatter.formatCompact(45000, php), '450');
+      expect(MoneyFormatter.formatCompact(-200000, php), '-2k');
+      expect(MoneyFormatter.formatCompact(-150000, php), '-1.5k');
+      expect(MoneyFormatter.formatCompact(-45000, php), '-450');
+      expect(MoneyFormatter.formatCompact(-50, php), '-0.5');
+      expect(MoneyFormatter.formatCompact(-45, php), '-0.45');
+      expect(MoneyFormatter.formatCompact(-99999, php), '-1k');
+      expect(MoneyFormatter.formatCompact(-99995000, php), '-1M');
+      expect(MoneyFormatter.formatCompact(-1250000, php), '-13k');
+      expect(
+        MoneyFormatter.formatCompact(500000, php, showPlusSign: true),
+        '+5k',
+      );
+      expect(MoneyFormatter.formatCompact(0, php), '0');
+      expect(
+        MoneyFormatter.formatCompact(-200000, php, hideBalance: true),
+        '••',
+      );
+      expect(
+        MoneyFormatter.formatCompact(
+          200000,
+          php,
+          hideBalance: true,
+          showPlusSign: true,
+        ),
+        '••',
+      );
+      expect(MoneyFormatter.formatCompact(-2000, jpy), '-2k');
     });
 
     test('formats live numeric typing with thousands commas', () {

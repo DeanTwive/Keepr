@@ -189,28 +189,48 @@ abstract final class MoneyFormatter {
   }
 
   /// Ultra-compact amount string for tight spaces like calendar day cells
-  /// (e.g. "450", "2k", "1.5k", "1.2M").
+  /// (e.g. "-450", "-2k", "-1.5k", "+5k", "-0.5", "1.2M").
+  ///
+  /// When [hideBalance] is true, returns `'••'` with no sign leak.
   static String formatCompact(
     int minorUnits,
     CurrencyInfo currency, {
     bool hideBalance = false,
+    bool showPlusSign = false,
   }) {
     if (hideBalance) return '••';
+    if (minorUnits == 0) return '0';
+
+    final prefix = minorUnits < 0
+        ? '-'
+        : (showPlusSign && minorUnits > 0 ? '+' : '');
+    final absMinor = minorUnits.abs();
     final major = currency.supportsDecimals
-        ? (minorUnits.abs() / 100)
-        : minorUnits.abs().toDouble();
-    if (major >= 1000000) {
-      final m = major / 1000000;
-      return '${m == m.roundToDouble() ? m.toInt() : m.toStringAsFixed(1)}M';
+        ? (absMinor / 100.0)
+        : absMinor.toDouble();
+
+    if (major >= 999950) {
+      final m = major / 1000000.0;
+      final formatted = m >= 10 ? m.round().toString() : _trimFixed(m, 1);
+      return '$prefix${formatted}M';
     }
-    if (major >= 1000) {
-      final k = major / 1000;
-      return '${k == k.roundToDouble() ? k.toInt() : k.toStringAsFixed(1)}k';
+    if (major >= 999.5) {
+      final k = major / 1000.0;
+      final formatted = k >= 10 ? k.round().toString() : _trimFixed(k, 1);
+      return '$prefix${formatted}k';
     }
-    if (major == major.roundToDouble()) {
-      return major.toInt().toString();
+    if (major < 1.0) {
+      return '$prefix${_trimFixed(major, 2)}';
     }
-    return major.toStringAsFixed(0);
+    return '$prefix${major.round()}';
+  }
+
+  static String _trimFixed(double value, int decimals) {
+    final fixed = value.toStringAsFixed(decimals);
+    if (!fixed.contains('.')) return fixed;
+    return fixed
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
   }
 
   /// Parses a user-entered numeric string (e.g. "125.5", "1,200", "500") into

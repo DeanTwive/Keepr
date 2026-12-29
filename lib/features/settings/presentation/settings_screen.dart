@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_version.dart';
 import '../../../core/models/budget_cycle.dart';
 import '../../../core/models/income_schedule.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
+import '../../../core/utils/jar_photo_storage.dart';
 import '../../../core/widgets/keepr_widgets.dart';
 import 'income_schedule_sheet.dart';
 
@@ -61,10 +64,11 @@ class SettingsScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
-                    backgroundColor: colors.positiveContainer,
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
                     child: Icon(
-                      Icons.phone_android_rounded,
-                      color: colors.positive,
+                      Icons.lock_outline_rounded,
+                      color: Theme.of(context).colorScheme.onPrimaryContainer,
                     ),
                   ),
                   const SizedBox(width: KeeprSpacing.md),
@@ -73,13 +77,13 @@ class SettingsScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '100% On-Device Storage',
+                          'Private & saved on your device',
                           style: Theme.of(context).textTheme.titleSmall
                               ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: KeeprSpacing.xxs),
                         Text(
-                          'No sign-in required. Every transaction, budget, and Keep Jar is stored privately inside SQLite on your phone.',
+                          'Your data stays privately on your phone and works completely offline — no account or internet needed. Whenever you want extra peace of mind, you can save a backup below.',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: colors.textMuted,
@@ -301,8 +305,8 @@ class SettingsScreen extends ConsumerWidget {
 
           // Offline backup & reset
           const KeeprSectionHeader(
-            title: 'Local backup',
-            subtitle: 'Export or restore your offline SQLite data as JSON',
+            title: 'Backup & restore',
+            subtitle: 'Optional copy of your data for safekeeping',
           ),
           const SizedBox(height: KeeprSpacing.xs),
           Card(
@@ -310,15 +314,17 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 ListTile(
                   leading: const Icon(Icons.upload_file_outlined),
-                  title: const Text('Export JSON backup'),
-                  subtitle: const Text('Copy full local snapshot to clipboard'),
+                  title: const Text('Save a backup copy'),
+                  subtitle: const Text(
+                    'Copy your data to paste into Notes, Files, or Drive',
+                  ),
                   onTap: () => _exportBackup(context, ref),
                 ),
                 Divider(height: 1, color: colors.borderSubtle),
                 ListTile(
                   leading: const Icon(Icons.download_outlined),
-                  title: const Text('Restore from JSON backup'),
-                  subtitle: const Text('Paste a previously exported backup'),
+                  title: const Text('Restore from a backup'),
+                  subtitle: const Text('Paste a previously saved backup copy'),
                   onTap: () => _importBackup(context, ref),
                 ),
                 Divider(height: 1, color: colors.borderSubtle),
@@ -337,6 +343,52 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => _confirmReset(context, ref),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: KeeprSpacing.xl),
+
+          // App version footer
+          Center(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                Clipboard.setData(
+                  const ClipboardData(
+                    text: '${AppVersion.appName} ${AppVersion.displayLabel}',
+                  ),
+                );
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Copied version (${AppVersion.displayLabel}).',
+                    ),
+                  ),
+                );
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: KeeprSpacing.md,
+                  vertical: KeeprSpacing.xs,
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      '${AppVersion.appName} ${AppVersion.displayLabel}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Offline-first • Keep Room',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colors.textMuted.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -385,7 +437,7 @@ class SettingsScreen extends ConsumerWidget {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Offline JSON backup copied to clipboard.'),
+        content: Text('Backup copy copied to your clipboard.'),
       ),
     );
   }
@@ -395,12 +447,12 @@ class SettingsScreen extends ConsumerWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Restore JSON backup'),
+        title: const Text('Restore from a backup'),
         content: TextField(
           controller: controller,
           maxLines: 6,
           decoration: const InputDecoration(
-            hintText: 'Paste your exported keepr JSON here',
+            hintText: 'Paste your saved keepr backup here',
           ),
         ),
         actions: [
@@ -454,7 +506,7 @@ class SettingsScreen extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: const Text('Reset local data?'),
         content: const Text(
-          'This removes all transactions, budgets, and Keep Jars stored on this phone. This cannot be undone unless you exported a JSON backup.',
+          'This removes all transactions, budgets, and Keep Jars stored on this device. This cannot be undone unless you saved a backup copy.',
         ),
         actions: [
           TextButton(
@@ -474,6 +526,7 @@ class SettingsScreen extends ConsumerWidget {
 
     if (confirmed == true) {
       await ref.read(databaseProvider).resetAllLocalData();
+      await JarPhotoStorage.clearAll();
       ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
     }
   }
@@ -581,9 +634,9 @@ class _ThemeColorPickerSheetState
                       color: selected,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.palette_rounded,
-                      color: Colors.white,
+                      color: CategoryCatalog.inkOn(selected),
                       size: 20,
                     ),
                   ),
@@ -653,9 +706,9 @@ class _ThemeColorPickerSheetState
                         ),
                         child:
                             selected.toARGB32() == preset.color.toARGB32()
-                            ? const Icon(
+                            ? Icon(
                                 Icons.check_rounded,
-                                color: Colors.white,
+                                color: CategoryCatalog.inkOn(preset.color),
                                 size: 20,
                               )
                             : null,

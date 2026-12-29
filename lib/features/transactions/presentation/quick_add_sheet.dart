@@ -12,23 +12,28 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/cycle_calculator.dart';
+import '../../../core/utils/installment_calculator.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../jars/presentation/jar_dialogs.dart';
+import '../../jars/presentation/milestone_celebration_dialog.dart';
 
 /// Modes available in the Quick Add sheet's 3-way toggle.
 enum QuickAddMode { expense, income, save }
 
+/// Optional expense payment cadence / split modes inside Quick Add.
+enum _ExpensePlanMode { once, subscription, installment }
+
 /// Opens the Quick Add / Edit sheet using the device's native keyboard.
 ///
-/// Supports Expense, Income, and Save (Keep Jar) modes, plus an optional
-/// [initialDate] when launched directly from a calendar day.
+/// Supports Expense (one-time, subscription, or installment), Income, and Save
+/// (Keep Jar) modes, plus an optional [initialDate] when launched from a calendar day.
 Future<void> showQuickAddSheet(
   BuildContext context, {
   TransactionWithCategory? existing,
   DateTime? initialDate,
   QuickAddMode initialMode = QuickAddMode.expense,
-}) {
-  return showModalBottomSheet<void>(
+}) async {
+  final jarResult = await showModalBottomSheet<JarDepositResult>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -38,6 +43,30 @@ Future<void> showQuickAddSheet(
       initialMode: initialMode,
     ),
   );
+  if (jarResult == null || !context.mounted) return;
+
+  final container = ProviderScope.containerOf(context, listen: false);
+  final currency = container.read(currencyProvider);
+  final hideBalances = container.read(hideBalancesProvider);
+
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      content: Text(
+        'Saved ${MoneyFormatter.format(jarResult.actualDeltaCents, currency, hideBalance: hideBalances)} to ${jarResult.jar.name}!',
+      ),
+    ),
+  );
+
+  final milestone = jarResult.newlyCelebratedMilestone;
+  if (milestone != null && context.mounted) {
+    await showJarMilestoneCelebration(
+      context,
+      jar: jarResult.jar,
+      milestonePercent: milestone,
+      currency: currency,
+      hideBalances: hideBalances,
+    );
+  }
 }
 
 class QuickAddSheet extends ConsumerStatefulWidget {
@@ -58,6 +87,8 @@ class QuickAddSheet extends ConsumerStatefulWidget {
 
 class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   static final DateFormat _dateLabel = DateFormat('MMM d, yyyy');
+  static final DateFormat _monthYear = DateFormat('MMM yyyy');
+  static const _installmentPresets = [3, 6, 12, 24];
   static const _incomeSources = [
     'Salary',
     'Freelance',
@@ -69,9 +100,14 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
 
   final _amountController = TextEditingController();
   final _noteController = TextEditingController();
+  final _monthsController = TextEditingController(text: '6');
   Timer? _recallDebounce;
 
   late QuickAddMode _mode;
+  _ExpensePlanMode _planMode = _ExpensePlanMode.once;
+  bool _showPlanPicker = false;
+  SubscriptionCadence _subscriptionCadence = SubscriptionCadence.monthly;
+  int _installmentMonths = 6;
   int? _selectedCategoryId;
   int? _selectedJarId;
   bool _userManuallyPicked = false;
@@ -81,6 +117,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   List<NoteRecallSuggestion> _recentNotes = const [];
 
   bool get _isEditing => widget.existing != null;
+  int get _clampedInstallmentMonths => _installmentMonths.clamp(2, 120);
 
   @override
   void initState() {
@@ -117,6 +154,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     _recallDebounce?.cancel();
     _amountController.dispose();
     _noteController.dispose();
+    _monthsController.dispose();
     super.dispose();
   }
 
@@ -205,19 +243,12 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
 
       setState(() => _isSaving = true);
       try {
-        await ref.read(databaseProvider).addToJar(
+        final result = await ref.read(databaseProvider).addToJar(
               jarId: jarId,
               deltaCents: amountCents,
             );
         if (!mounted) return;
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Saved ${MoneyFormatter.format(amountCents, currency)} to ${targetJar.name}!',
-            ),
-          ),
-        );
+        Navigator.of(context).pop(result);
       } finally {
         if (mounted) setState(() => _isSaving = false);
       }
@@ -263,6 +294,24 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
           occurredAt: _occurredAt,
           note: noteText,
           entryType: entryType,
+        );
+      } else if (entryType == TransactionType.expense &&
+          _planMode == _ExpensePlanMode.subscription) {
+        await db.addSubscriptionExpense(
+          categoryId: categoryId,
+          amountCents: amountCents,
+          startDate: _occurredAt,
+          cadence: _subscriptionCadence,
+          note: noteText,
+        );
+      } else if (entryType == TransactionType.expense &&
+          _planMode == _ExpensePlanMode.installment) {
+        await db.addInstallmentExpense(
+          categoryId: categoryId,
+          totalAmountCents: amountCents,
+          months: _clampedInstallmentMonths,
+          startDate: _occurredAt,
+          note: noteText,
         );
       } else {
         await db.addTransaction(
@@ -329,8 +378,27 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       _amountController.text,
       currency,
     );
+    final bool isInstallment =
+        _mode == QuickAddMode.expense &&
+        !_isEditing &&
+        _planMode == _ExpensePlanMode.installment;
+    final bool isSubscription =
+        _mode == QuickAddMode.expense &&
+        !_isEditing &&
+        _planMode == _ExpensePlanMode.subscription;
+
+    final List<InstallmentSlice> installmentPreview =
+        isInstallment && amountCents > 0
+        ? InstallmentCalculator.buildSchedule(
+            totalCents: amountCents,
+            months: _clampedInstallmentMonths,
+            startDate: _occurredAt,
+          )
+        : const [];
+
     final canSave =
         amountCents > 0 &&
+        (!isInstallment || _installmentMonths >= 2) &&
         switch (_mode) {
           QuickAddMode.save => selectedJar != null,
           QuickAddMode.income => categories.isNotEmpty,
@@ -358,7 +426,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 TransactionType.expense)
         ? widget.existing!.transaction.amountCents
         : 0;
-    final netAddedCents = amountCents - existingOffset;
+    final effectiveExpenseImpactCents = isInstallment && installmentPreview.isNotEmpty
+        ? installmentPreview.first.amountCents
+        : amountCents;
+    final netAddedCents = effectiveExpenseImpactCents - existingOffset;
     final PurchaseCheckResult? liveImpact =
         (_mode == QuickAddMode.expense &&
             snapshot != null &&
@@ -406,6 +477,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
             QuickAddMode.expense =>
               _isEditing
                   ? 'Update ${MoneyFormatter.format(amountCents, currency)}'
+                  : isInstallment
+                  ? 'Split ${MoneyFormatter.format(amountCents, currency)} ÷ $_clampedInstallmentMonths mo'
+                  : isSubscription
+                  ? 'Save ${MoneyFormatter.format(amountCents, currency)}/${_subscriptionCadence.shortUnit} • ${selectedCategory?.name ?? 'Subscription'}'
                   : selectedCategory != null
                   ? 'Save ${MoneyFormatter.format(amountCents, currency)} • ${selectedCategory.name}'
                   : 'Save ${MoneyFormatter.format(amountCents, currency)}',
@@ -516,7 +591,12 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 ),
                 decoration: InputDecoration(
                   labelText: switch (_mode) {
-                    QuickAddMode.expense => 'How much did you spend?',
+                    QuickAddMode.expense =>
+                      isInstallment
+                          ? 'Total amount to split'
+                          : isSubscription
+                          ? 'Recurring amount'
+                          : 'How much did you spend?',
                     QuickAddMode.income => 'How much did you receive?',
                     QuickAddMode.save => 'Amount to save in jar',
                   },
@@ -670,11 +750,15 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 // Expense mode: Category picker (with quick Save-to-Jar shortcut first if not editing)
                 Row(
                   children: [
-                    Text(
-                      'Pick a category',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: colors.textMuted,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        'Pick a category',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     if (_autoRecalled) ...[
@@ -709,9 +793,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                         const SizedBox(width: KeeprSpacing.xs),
                     itemBuilder: (context, index) {
                       final cat = categories[index];
-                      final catColor = CategoryCatalog.colorFor(
-                        cat.colorKey,
-                        brightness,
+                      final catColor = CategoryCatalog.resolveColor(
+                        colorKey: cat.colorKey,
+                        colorHex: cat.colorHex,
+                        brightness: brightness,
                       );
                       return _QuickPickTile(
                         icon: CategoryCatalog.iconFor(cat.iconKey),
@@ -770,6 +855,58 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                         );
                       },
                     ),
+                  ),
+                ],
+                if (_isEditing &&
+                    widget.existing!.transaction.recurrenceKind != 'once') ...[
+                  const SizedBox(height: KeeprSpacing.md),
+                  _ExistingPlanInfoCard(
+                    tx: widget.existing!.transaction,
+                    onStopSubscription:
+                        widget.existing!.transaction.recurrenceKind ==
+                                'subscription' &&
+                            widget.existing!.transaction.planId != null
+                        ? () async {
+                            final planId = widget.existing!.transaction.planId!;
+                            await ref
+                                .read(databaseProvider)
+                                .stopRecurringPlan(planId);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Future repeats paused. Past entries stay in your history.',
+                                ),
+                              ),
+                            );
+                          }
+                        : null,
+                  ),
+                ] else if (!_isEditing) ...[
+                  const SizedBox(height: KeeprSpacing.md),
+                  _ExpensePlanSection(
+                    expanded: _showPlanPicker,
+                    planMode: _planMode,
+                    cadence: _subscriptionCadence,
+                    installmentMonths: _clampedInstallmentMonths,
+                    monthsController: _monthsController,
+                    amountCents: amountCents,
+                    startDate: _occurredAt,
+                    currency: currency,
+                    installmentPreview: installmentPreview,
+                    monthYearFormat: _monthYear,
+                    presets: _installmentPresets,
+                    onToggleExpanded: () =>
+                        setState(() => _showPlanPicker = !_showPlanPicker),
+                    onPlanModeChanged: (mode) => setState(() {
+                      _planMode = mode;
+                      _showPlanPicker = true;
+                    }),
+                    onCadenceChanged: (cadence) =>
+                        setState(() => _subscriptionCadence = cadence),
+                    onMonthsChanged: (months) => setState(() {
+                      _installmentMonths = months;
+                    }),
                   ),
                 ],
               ],
@@ -890,6 +1027,361 @@ class _QuickPickTile extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Optional collapsed-by-default payment cadence / installment split section
+/// inside Quick Add (keeps 1-time entry fast with zero extra friction).
+class _ExpensePlanSection extends StatelessWidget {
+  const _ExpensePlanSection({
+    required this.expanded,
+    required this.planMode,
+    required this.cadence,
+    required this.installmentMonths,
+    required this.monthsController,
+    required this.amountCents,
+    required this.startDate,
+    required this.currency,
+    required this.installmentPreview,
+    required this.monthYearFormat,
+    required this.presets,
+    required this.onToggleExpanded,
+    required this.onPlanModeChanged,
+    required this.onCadenceChanged,
+    required this.onMonthsChanged,
+  });
+
+  final bool expanded;
+  final _ExpensePlanMode planMode;
+  final SubscriptionCadence cadence;
+  final int installmentMonths;
+  final TextEditingController monthsController;
+  final int amountCents;
+  final DateTime startDate;
+  final CurrencyInfo currency;
+  final List<InstallmentSlice> installmentPreview;
+  final DateFormat monthYearFormat;
+  final List<int> presets;
+  final VoidCallback onToggleExpanded;
+  final ValueChanged<_ExpensePlanMode> onPlanModeChanged;
+  final ValueChanged<SubscriptionCadence> onCadenceChanged;
+  final ValueChanged<int> onMonthsChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.keeprColors;
+
+    final String summaryBadge = switch (planMode) {
+      _ExpensePlanMode.once => 'One-time',
+      _ExpensePlanMode.subscription => 'Subscription • ${cadence.label}',
+      _ExpensePlanMode.installment => 'Installment • $installmentMonths mo',
+    };
+
+    final nextSubDate = InstallmentCalculator.nextOccurrence(
+      previous: startDate,
+      cadence: cadence,
+      anchorDay: startDate.day,
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: planMode == _ExpensePlanMode.once
+              ? colors.borderSubtle
+              : theme.colorScheme.primary.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onToggleExpanded,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: KeeprSpacing.md,
+                vertical: KeeprSpacing.sm,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.event_repeat_rounded,
+                    size: 18,
+                    color: planMode == _ExpensePlanMode.once
+                        ? colors.textMuted
+                        : theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: KeeprSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      'Repeat or split payment',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: KeeprSpacing.xs),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: KeeprSpacing.xs,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: planMode == _ExpensePlanMode.once
+                            ? colors.surfaceElevated
+                            : theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        summaryBadge,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: planMode == _ExpensePlanMode.once
+                              ? colors.textMuted
+                              : theme.colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: KeeprSpacing.xxs),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: colors.textMuted,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                KeeprSpacing.md,
+                0,
+                KeeprSpacing.md,
+                KeeprSpacing.md,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: KeeprSpacing.xs,
+                    runSpacing: KeeprSpacing.xs,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('One-time'),
+                        selected: planMode == _ExpensePlanMode.once,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          onPlanModeChanged(_ExpensePlanMode.once);
+                        },
+                      ),
+                      ChoiceChip(
+                        label: const Text('Subscription'),
+                        selected: planMode == _ExpensePlanMode.subscription,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          onPlanModeChanged(_ExpensePlanMode.subscription);
+                        },
+                      ),
+                      ChoiceChip(
+                        label: const Text('Installment'),
+                        selected: planMode == _ExpensePlanMode.installment,
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          onPlanModeChanged(_ExpensePlanMode.installment);
+                        },
+                      ),
+                    ],
+                  ),
+                  if (planMode == _ExpensePlanMode.subscription) ...[
+                    const SizedBox(height: KeeprSpacing.sm),
+                    Wrap(
+                      spacing: KeeprSpacing.xs,
+                      runSpacing: KeeprSpacing.xs,
+                      children: [
+                        for (final option in SubscriptionCadence.values)
+                          ChoiceChip(
+                            label: Text(option.label),
+                            selected: cadence == option,
+                            onSelected: (_) {
+                              HapticFeedback.selectionClick();
+                              onCadenceChanged(option);
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: KeeprSpacing.xs),
+                    Text(
+                      amountCents > 0
+                          ? 'Logs ${MoneyFormatter.format(amountCents, currency)} now, then repeats ${cadence.label.toLowerCase()} (next on ${DateFormat('MMM d, yyyy').format(nextSubDate)}).'
+                          : 'Repeats automatically ${cadence.label.toLowerCase()} offline. You can pause it anytime.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ] else if (planMode == _ExpensePlanMode.installment) ...[
+                    const SizedBox(height: KeeprSpacing.sm),
+                    Text(
+                      'Split across how many months?',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: KeeprSpacing.xs),
+                    Wrap(
+                      spacing: KeeprSpacing.xs,
+                      runSpacing: KeeprSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final preset in presets)
+                          ChoiceChip(
+                            label: Text('$preset mo'),
+                            selected: installmentMonths == preset,
+                            onSelected: (_) {
+                              HapticFeedback.selectionClick();
+                              monthsController.text = '$preset';
+                              onMonthsChanged(preset);
+                            },
+                          ),
+                        SizedBox(
+                          width: 96,
+                          child: TextField(
+                            controller: monthsController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(3),
+                            ],
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              labelText: 'Months',
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: KeeprSpacing.sm,
+                                vertical: KeeprSpacing.xs,
+                              ),
+                            ),
+                            onChanged: (raw) {
+                              final parsed = int.tryParse(raw);
+                              if (parsed != null && parsed >= 2) {
+                                onMonthsChanged(parsed.clamp(2, 120));
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: KeeprSpacing.sm),
+                    Container(
+                      padding: const EdgeInsets.all(KeeprSpacing.sm),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.borderSubtle),
+                      ),
+                      child: installmentPreview.isEmpty
+                          ? Text(
+                              'Enter the total loan or purchase amount above to preview your monthly share.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.textMuted,
+                              ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${MoneyFormatter.format(installmentPreview.first.amountCents, currency)} / month × $installmentMonths months',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  installmentPreview.first.amountCents !=
+                                          installmentPreview.last.amountCents
+                                      ? '${monthYearFormat.format(installmentPreview.first.occurredAt)} – ${monthYearFormat.format(installmentPreview.last.occurredAt)} • First month includes the rounding cent so the total matches ${MoneyFormatter.format(amountCents, currency)} exactly.'
+                                      : '${monthYearFormat.format(installmentPreview.first.occurredAt)} – ${monthYearFormat.format(installmentPreview.last.occurredAt)} • Total ${MoneyFormatter.format(amountCents, currency)} split evenly.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ExistingPlanInfoCard extends StatelessWidget {
+  const _ExistingPlanInfoCard({
+    required this.tx,
+    this.onStopSubscription,
+  });
+
+  final Transaction tx;
+  final VoidCallback? onStopSubscription;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.keeprColors;
+    final isSub = tx.recurrenceKind == 'subscription';
+    final label = isSub
+        ? 'Recurring subscription payment'
+        : 'Installment ${tx.installmentIndex ?? 1} of ${tx.installmentTotal ?? 1}';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: KeeprSpacing.md,
+        vertical: KeeprSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surfaceSubtle,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isSub ? Icons.autorenew_rounded : Icons.view_timeline_outlined,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: KeeprSpacing.xs),
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (onStopSubscription != null)
+            TextButton(
+              onPressed: onStopSubscription,
+              child: const Text('Pause future'),
+            ),
+        ],
       ),
     );
   }

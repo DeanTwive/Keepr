@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
+import '../config/app_version.dart';
 import '../models/budget_cycle.dart';
+import '../utils/installment_calculator.dart';
+import '../utils/jar_milestone_detector.dart';
 
 part 'app_database.g.dart';
 
@@ -58,6 +61,9 @@ class Categories extends Table {
   TextColumn get iconKey => text().withDefault(const Constant('category'))();
   TextColumn get colorKey => text().withDefault(const Constant('sage'))();
 
+  /// Optional preset/custom `#RRGGBB` hex swatch selected by the user.
+  TextColumn get colorHex => text().nullable()();
+
   /// Budget limit in integer minor units (0 = no explicit limit).
   IntColumn get budgetLimitCents => integer().withDefault(const Constant(0))();
   TextColumn get budgetCycle => text().withDefault(const Constant('monthly'))();
@@ -76,9 +82,40 @@ class Categories extends Table {
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 }
 
+/// Recurring subscription and installment/loan plans stored locally in SQLite.
+class RecurringPlans extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// 'subscription' or 'installment'.
+  TextColumn get planKind => text()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+
+  /// Per-cycle subscription amount or base monthly installment share.
+  IntColumn get amountCents => integer()();
+
+  /// Full principal total for installments (0 for open-ended subscriptions).
+  IntColumn get totalAmountCents => integer().withDefault(const Constant(0))();
+
+  /// 'weekly' | 'monthly' | 'yearly'.
+  TextColumn get cadence => text().withDefault(const Constant('monthly'))();
+
+  /// Total number of months for installments (null for open-ended subscriptions).
+  IntColumn get totalInstallments => integer().nullable()();
+
+  /// Original 1..31 day-of-month anchor for month-end clamping.
+  IntColumn get anchorDay => integer().withDefault(const Constant(1))();
+
+  TextColumn get note => text().withDefault(const Constant(''))();
+  DateTimeColumn get startDate => dateTime()();
+  DateTimeColumn get lastGeneratedAt => dateTime().nullable()();
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
 /// Local spending transactions stored strictly in integer minor units.
 @TableIndex(name: 'idx_transactions_occurred_at', columns: {#occurredAt})
 @TableIndex(name: 'idx_transactions_category_id', columns: {#categoryId})
+@TableIndex(name: 'idx_transactions_plan_id', columns: {#planId})
 class Transactions extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get categoryId => integer().references(Categories, #id)();
@@ -89,6 +126,17 @@ class Transactions extends Table {
   /// 'expense' or 'income'.
   TextColumn get entryType =>
       text().withDefault(const Constant('expense'))();
+
+  /// 'once' | 'subscription' | 'installment'.
+  TextColumn get recurrenceKind =>
+      text().withDefault(const Constant('once'))();
+
+  IntColumn get planId => integer()
+      .nullable()
+      .references(RecurringPlans, #id, onDelete: KeyAction.setNull)();
+
+  IntColumn get installmentIndex => integer().nullable()();
+  IntColumn get installmentTotal => integer().nullable()();
 
   TextColumn get note => text().withDefault(const Constant(''))();
   DateTimeColumn get occurredAt => dateTime()();
@@ -102,9 +150,16 @@ class KeepJars extends Table {
   TextColumn get iconKey => text().withDefault(const Constant('savings'))();
   TextColumn get colorKey => text().withDefault(const Constant('sage'))();
 
+  /// Optional relative local file path (e.g. `jar_photos/jar_123.jpg`).
+  TextColumn get photoPath => text().nullable()();
+
   /// Optional goal target in integer minor units (0 = open-ended jar).
   IntColumn get targetCents => integer().withDefault(const Constant(0))();
   IntColumn get savedCents => integer().withDefault(const Constant(0))();
+
+  /// Highest celebrated milestone percentage (0, 25, 50, 75, or 100).
+  IntColumn get highestMilestoneCelebrated =>
+      integer().withDefault(const Constant(0))();
 
   /// Optional cycle budget allocated to this jar (auto-reserved from budget).
   IntColumn get budgetLimitCents => integer().withDefault(const Constant(0))();
@@ -150,8 +205,33 @@ class NoteRecallSuggestion {
   final int categoryId;
 }
 
+/// Result returned from [AppDatabase.addToJar] so callers can trigger subtle
+/// milestone celebrations without re-firing on reload.
+class JarDepositResult {
+  const JarDepositResult({
+    required this.jar,
+    required this.oldSavedCents,
+    required this.newSavedCents,
+    required this.actualDeltaCents,
+    this.newlyCelebratedMilestone,
+  });
+
+  final KeepJar jar;
+  final int oldSavedCents;
+  final int newSavedCents;
+  final int actualDeltaCents;
+  final int? newlyCelebratedMilestone;
+}
+
 @DriftDatabase(
-  tables: [UserProfiles, Categories, Transactions, KeepJars, JarEntries],
+  tables: [
+    UserProfiles,
+    Categories,
+    RecurringPlans,
+    Transactions,
+    KeepJars,
+    JarEntries,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
@@ -167,7 +247,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -190,6 +270,34 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(userProfiles, userProfiles.incomeScheduleType);
         await m.addColumn(userProfiles, userProfiles.incomeScheduleDays);
         await m.createTable(jarEntries);
+      }
+      if (from < 5) {
+        await m.addColumn(categories, categories.colorHex);
+        await m.addColumn(keepJars, keepJars.photoPath);
+        await m.addColumn(keepJars, keepJars.highestMilestoneCelebrated);
+        await m.createTable(recurringPlans);
+        await m.addColumn(transactions, transactions.recurrenceKind);
+        await m.addColumn(transactions, transactions.planId);
+        await m.addColumn(transactions, transactions.installmentIndex);
+        await m.addColumn(transactions, transactions.installmentTotal);
+        await m.createIndex(idxTransactionsPlanId);
+
+        // Backfill highestMilestoneCelebrated for pre-existing jars so they
+        // never spuriously re-celebrate already-passed milestones.
+        final existingJars = await select(keepJars).get();
+        for (final jar in existingJars) {
+          final reached = JarMilestoneDetector.highestReached(
+            savedCents: jar.savedCents,
+            targetCents: jar.targetCents,
+          );
+          if (reached > 0) {
+            await (update(keepJars)..where((j) => j.id.equals(jar.id))).write(
+              KeepJarsCompanion(
+                highestMilestoneCelebrated: Value(reached),
+              ),
+            );
+          }
+        }
       }
     },
     beforeOpen: (details) async {
@@ -386,6 +494,7 @@ class AppDatabase extends _$AppDatabase {
     required String name,
     required String iconKey,
     required String colorKey,
+    String? colorHex,
     int budgetLimitCents = 0,
     BudgetCycle budgetCycle = BudgetCycle.monthly,
     bool isRecurring = false,
@@ -401,6 +510,7 @@ class AppDatabase extends _$AppDatabase {
         name: name.trim(),
         iconKey: Value(iconKey),
         colorKey: Value(colorKey),
+        colorHex: Value(colorHex),
         budgetLimitCents: Value(budgetLimitCents < 0 ? 0 : budgetLimitCents),
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
@@ -420,6 +530,7 @@ class AppDatabase extends _$AppDatabase {
     required String name,
     required String iconKey,
     required String colorKey,
+    String? colorHex,
     required int budgetLimitCents,
     required BudgetCycle budgetCycle,
     required bool isRecurring,
@@ -434,6 +545,7 @@ class AppDatabase extends _$AppDatabase {
         name: Value(name.trim()),
         iconKey: Value(iconKey),
         colorKey: Value(colorKey),
+        colorHex: Value(colorHex),
         budgetLimitCents: Value(budgetLimitCents < 0 ? 0 : budgetLimitCents),
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
@@ -631,6 +743,172 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---------------------------------------------------------------------------
+  // Subscriptions & Installments (Offline Recurring Plans)
+  // ---------------------------------------------------------------------------
+
+  Stream<List<RecurringPlan>> watchActivePlans() {
+    return (select(recurringPlans)
+          ..where((p) => p.isActive.equals(true))
+          ..orderBy([(p) => OrderingTerm.desc(p.createdAt)]))
+        .watch();
+  }
+
+  /// Creates an open-ended subscription plan and logs its initial expense.
+  Future<int> addSubscriptionExpense({
+    required int categoryId,
+    required int amountCents,
+    required DateTime startDate,
+    required SubscriptionCadence cadence,
+    String note = '',
+  }) {
+    assert(amountCents > 0, 'Subscription amount must be positive.');
+    return transaction(() async {
+      final planId = await into(recurringPlans).insert(
+        RecurringPlansCompanion.insert(
+          planKind: 'subscription',
+          categoryId: categoryId,
+          amountCents: amountCents,
+          cadence: Value(cadence.storageKey),
+          anchorDay: Value(startDate.day.clamp(1, 31)),
+          note: Value(note.trim()),
+          startDate: startDate,
+          lastGeneratedAt: Value(startDate),
+        ),
+      );
+      await into(transactions).insert(
+        TransactionsCompanion.insert(
+          categoryId: categoryId,
+          amountCents: amountCents,
+          entryType: const Value('expense'),
+          recurrenceKind: const Value('subscription'),
+          planId: Value(planId),
+          note: Value(note.trim()),
+          occurredAt: startDate,
+        ),
+      );
+      return planId;
+    });
+  }
+
+  /// Splits [totalAmountCents] across [months] exact integer-cent installments
+  /// and atomically inserts the plan plus all N scheduled monthly transactions.
+  Future<int> addInstallmentExpense({
+    required int categoryId,
+    required int totalAmountCents,
+    required int months,
+    required DateTime startDate,
+    String note = '',
+  }) {
+    assert(totalAmountCents > 0, 'Installment total must be positive.');
+    assert(months >= 1, 'Installment months must be >= 1.');
+    final slices = InstallmentCalculator.buildSchedule(
+      totalCents: totalAmountCents,
+      months: months,
+      startDate: startDate,
+    );
+    if (slices.isEmpty) {
+      throw ArgumentError('Invalid installment parameters.');
+    }
+
+    return transaction(() async {
+      final baseMonthly = totalAmountCents ~/ months;
+      final planId = await into(recurringPlans).insert(
+        RecurringPlansCompanion.insert(
+          planKind: 'installment',
+          categoryId: categoryId,
+          amountCents: baseMonthly,
+          totalAmountCents: Value(totalAmountCents),
+          cadence: const Value('monthly'),
+          totalInstallments: Value(months),
+          anchorDay: Value(startDate.day.clamp(1, 31)),
+          note: Value(note.trim()),
+          startDate: startDate,
+          lastGeneratedAt: Value(slices.last.occurredAt),
+        ),
+      );
+      for (final slice in slices) {
+        await into(transactions).insert(
+          TransactionsCompanion.insert(
+            categoryId: categoryId,
+            amountCents: slice.amountCents,
+            entryType: const Value('expense'),
+            recurrenceKind: const Value('installment'),
+            planId: Value(planId),
+            installmentIndex: Value(slice.index),
+            installmentTotal: Value(slice.totalCount),
+            note: Value(note.trim()),
+            occurredAt: slice.occurredAt,
+          ),
+        );
+      }
+      return planId;
+    });
+  }
+
+  /// Idempotently materializes any due occurrences for active subscriptions
+  /// up to [now] (safe to call on app startup).
+  Future<int> materializeDueSubscriptions(DateTime now) async {
+    final activeSubs = await (select(recurringPlans)
+          ..where(
+            (p) => p.isActive.equals(true) & p.planKind.equals('subscription'),
+          ))
+        .get();
+    if (activeSubs.isEmpty) return 0;
+
+    final todayEnd = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    var generatedCount = 0;
+
+    await transaction(() async {
+      for (final plan in activeSubs) {
+        final cadence = SubscriptionCadence.fromStorageKey(plan.cadence);
+        var cursor = plan.lastGeneratedAt ?? plan.startDate;
+        var nextDate = InstallmentCalculator.nextOccurrence(
+          previous: cursor,
+          cadence: cadence,
+          anchorDay: plan.anchorDay,
+        );
+
+        // Guard against runaway catch-up if device clock jumps far ahead.
+        var safetyIterations = 0;
+        while (!nextDate.isAfter(todayEnd) && safetyIterations < 36) {
+          await into(transactions).insert(
+            TransactionsCompanion.insert(
+              categoryId: plan.categoryId,
+              amountCents: plan.amountCents,
+              entryType: const Value('expense'),
+              recurrenceKind: const Value('subscription'),
+              planId: Value(plan.id),
+              note: Value(plan.note),
+              occurredAt: nextDate,
+            ),
+          );
+          cursor = nextDate;
+          generatedCount++;
+          safetyIterations++;
+          nextDate = InstallmentCalculator.nextOccurrence(
+            previous: cursor,
+            cadence: cadence,
+            anchorDay: plan.anchorDay,
+          );
+        }
+
+        if (safetyIterations > 0) {
+          await (update(recurringPlans)..where((p) => p.id.equals(plan.id)))
+              .write(RecurringPlansCompanion(lastGeneratedAt: Value(cursor)));
+        }
+      }
+    });
+
+    return generatedCount;
+  }
+
+  Future<void> stopRecurringPlan(int planId) async {
+    await (update(recurringPlans)..where((p) => p.id.equals(planId))).write(
+      const RecurringPlansCompanion(isActive: Value(false)),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Keep Jars (Offline Savings Goals)
   // ---------------------------------------------------------------------------
 
@@ -656,18 +934,25 @@ class AppDatabase extends _$AppDatabase {
     int savedCents = 0,
     String iconKey = 'savings',
     String colorKey = 'sage',
+    String? photoPath,
     DateTime? targetDate,
   }) {
     final safeTarget = targetCents < 0 ? 0 : targetCents;
     final safeSaved = savedCents < 0 ? 0 : savedCents;
+    final initialCelebrated = JarMilestoneDetector.highestReached(
+      savedCents: safeSaved,
+      targetCents: safeTarget,
+    );
     return transaction(() async {
       final jarId = await into(keepJars).insert(
         KeepJarsCompanion.insert(
           name: name.trim(),
           targetCents: Value(safeTarget),
           savedCents: Value(safeSaved),
+          highestMilestoneCelebrated: Value(initialCelebrated),
           iconKey: Value(iconKey),
           colorKey: Value(colorKey),
+          photoPath: Value(photoPath),
           targetDate: Value(targetDate),
         ),
       );
@@ -684,21 +969,37 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  Future<void> addToJar({
+  Future<JarDepositResult?> addToJar({
     required int jarId,
     required int deltaCents,
     String reason = '',
   }) async {
-    if (deltaCents == 0) return;
-    await transaction(() async {
+    if (deltaCents == 0) return null;
+    return transaction(() async {
       final jar = await (select(keepJars)..where((j) => j.id.equals(jarId)))
           .getSingleOrNull();
-      if (jar == null) return;
-      final updated = (jar.savedCents + deltaCents).clamp(0, 999999999999);
-      final actualDelta = updated - jar.savedCents;
-      if (actualDelta == 0) return;
+      if (jar == null) return null;
+      final oldSaved = jar.savedCents;
+      final updated = (oldSaved + deltaCents).clamp(0, 999999999999);
+      final actualDelta = updated - oldSaved;
+      if (actualDelta == 0) return null;
+
+      final newlyCelebrated = JarMilestoneDetector.detectNewlyCelebrated(
+        oldSavedCents: oldSaved,
+        newSavedCents: updated,
+        targetCents: jar.targetCents,
+        highestAlreadyCelebrated: jar.highestMilestoneCelebrated,
+      );
+      final nextHighest = newlyCelebrated != null &&
+              newlyCelebrated > jar.highestMilestoneCelebrated
+          ? newlyCelebrated
+          : jar.highestMilestoneCelebrated;
+
       await (update(keepJars)..where((j) => j.id.equals(jarId))).write(
-        KeepJarsCompanion(savedCents: Value(updated)),
+        KeepJarsCompanion(
+          savedCents: Value(updated),
+          highestMilestoneCelebrated: Value(nextHighest),
+        ),
       );
       await into(jarEntries).insert(
         JarEntriesCompanion.insert(
@@ -706,6 +1007,18 @@ class AppDatabase extends _$AppDatabase {
           deltaCents: actualDelta,
           reason: Value(reason.trim()),
         ),
+      );
+
+      final updatedJar = await (select(keepJars)
+            ..where((j) => j.id.equals(jarId)))
+          .getSingle();
+
+      return JarDepositResult(
+        jar: updatedJar,
+        oldSavedCents: oldSaved,
+        newSavedCents: updated,
+        actualDeltaCents: actualDelta,
+        newlyCelebratedMilestone: newlyCelebrated,
       );
     });
   }
@@ -717,15 +1030,20 @@ class AppDatabase extends _$AppDatabase {
     required int savedCents,
     required String iconKey,
     required String colorKey,
+    String? photoPath,
+    bool updatePhotoPath = false,
     required DateTime? targetDate,
   }) async {
+    final safeTarget = targetCents < 0 ? 0 : targetCents;
+    final safeSaved = savedCents < 0 ? 0 : savedCents;
     await (update(keepJars)..where((j) => j.id.equals(id))).write(
       KeepJarsCompanion(
         name: Value(name.trim()),
-        targetCents: Value(targetCents),
-        savedCents: Value(savedCents < 0 ? 0 : savedCents),
+        targetCents: Value(safeTarget),
+        savedCents: Value(safeSaved),
         iconKey: Value(iconKey),
         colorKey: Value(colorKey),
+        photoPath: updatePhotoPath ? Value(photoPath) : const Value.absent(),
         targetDate: Value(targetDate),
       ),
     );
@@ -759,6 +1077,7 @@ class AppDatabase extends _$AppDatabase {
     final jars = await select(keepJars).get();
 
     final payload = <String, dynamic>{
+      'appVersion': AppVersion.fullVersion,
       'schemaVersion': schemaVersion,
       'exportedAt': DateTime.now().toIso8601String(),
       'profile': profile == null
@@ -784,6 +1103,7 @@ class AppDatabase extends _$AppDatabase {
               'name': c.name,
               'iconKey': c.iconKey,
               'colorKey': c.colorKey,
+              'colorHex': c.colorHex,
               'budgetLimitCents': c.budgetLimitCents,
               'budgetCycle': c.budgetCycle,
               'isRecurring': c.isRecurring,
@@ -796,12 +1116,34 @@ class AppDatabase extends _$AppDatabase {
             },
           )
           .toList(),
+      'recurringPlans': (await select(recurringPlans).get())
+          .map(
+            (p) => {
+              'id': p.id,
+              'planKind': p.planKind,
+              'categoryId': p.categoryId,
+              'amountCents': p.amountCents,
+              'totalAmountCents': p.totalAmountCents,
+              'cadence': p.cadence,
+              'totalInstallments': p.totalInstallments,
+              'anchorDay': p.anchorDay,
+              'note': p.note,
+              'startDate': p.startDate.toIso8601String(),
+              'lastGeneratedAt': p.lastGeneratedAt?.toIso8601String(),
+              'isActive': p.isActive,
+            },
+          )
+          .toList(),
       'transactions': txs
           .map(
             (t) => {
               'categoryId': t.categoryId,
               'amountCents': t.amountCents,
               'entryType': t.entryType,
+              'recurrenceKind': t.recurrenceKind,
+              'planId': t.planId,
+              'installmentIndex': t.installmentIndex,
+              'installmentTotal': t.installmentTotal,
               'note': t.note,
               'occurredAt': t.occurredAt.toIso8601String(),
             },
@@ -814,8 +1156,10 @@ class AppDatabase extends _$AppDatabase {
               'name': j.name,
               'iconKey': j.iconKey,
               'colorKey': j.colorKey,
+              'photoPath': j.photoPath,
               'targetCents': j.targetCents,
               'savedCents': j.savedCents,
+              'highestMilestoneCelebrated': j.highestMilestoneCelebrated,
               'budgetLimitCents': j.budgetLimitCents,
               'budgetCycle': j.budgetCycle,
               'targetDate': j.targetDate?.toIso8601String(),
@@ -845,6 +1189,7 @@ class AppDatabase extends _$AppDatabase {
 
     await transaction(() async {
       await delete(transactions).go();
+      await delete(recurringPlans).go();
       await delete(jarEntries).go();
       await delete(keepJars).go();
       await delete(categories).go();
@@ -897,11 +1242,17 @@ class AppDatabase extends _$AppDatabase {
         for (final item in rawCats) {
           if (item is! Map<String, dynamic>) continue;
           final oneTimeStr = item['oneTimeDueDate'];
+          final rawHex = item['colorHex'];
+          final sanitizedHex = rawHex is String &&
+                  RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(rawHex.trim())
+              ? rawHex.trim().toUpperCase()
+              : null;
           final newId = await into(categories).insert(
             CategoriesCompanion.insert(
               name: (item['name'] as String?) ?? 'Category',
               iconKey: Value((item['iconKey'] as String?) ?? 'category'),
               colorKey: Value((item['colorKey'] as String?) ?? 'sage'),
+              colorHex: Value(sanitizedHex),
               budgetLimitCents: Value((item['budgetLimitCents'] as int?) ?? 0),
               budgetCycle: Value(
                 (item['budgetCycle'] as String?) ?? 'monthly',
@@ -930,6 +1281,43 @@ class AppDatabase extends _$AppDatabase {
         await seedDefaultCategoriesIfEmpty();
       }
 
+      final planIdMap = <int, int>{};
+      final rawPlans = decoded['recurringPlans'];
+      if (rawPlans is List) {
+        for (final item in rawPlans) {
+          if (item is! Map<String, dynamic>) continue;
+          final mappedCatId = idMap[item['categoryId']];
+          final amount = item['amountCents'];
+          final startStr = item['startDate'];
+          if (mappedCatId == null || amount is! int || amount <= 0) continue;
+          final start = startStr is String
+              ? DateTime.tryParse(startStr) ?? DateTime.now()
+              : DateTime.now();
+          final lastGenStr = item['lastGeneratedAt'];
+          final newPlanId = await into(recurringPlans).insert(
+            RecurringPlansCompanion.insert(
+              planKind: (item['planKind'] as String?) ?? 'subscription',
+              categoryId: mappedCatId,
+              amountCents: amount,
+              totalAmountCents: Value((item['totalAmountCents'] as int?) ?? 0),
+              cadence: Value((item['cadence'] as String?) ?? 'monthly'),
+              totalInstallments: Value(item['totalInstallments'] as int?),
+              anchorDay: Value(((item['anchorDay'] as int?) ?? start.day).clamp(1, 31)),
+              note: Value((item['note'] as String?) ?? ''),
+              startDate: start,
+              lastGeneratedAt: Value(
+                lastGenStr is String ? DateTime.tryParse(lastGenStr) : null,
+              ),
+              isActive: Value((item['isActive'] as bool?) ?? true),
+            ),
+          );
+          final oldPlanId = item['id'];
+          if (oldPlanId is int) {
+            planIdMap[oldPlanId] = newPlanId;
+          }
+        }
+      }
+
       final rawTxs = decoded['transactions'];
       if (rawTxs is List) {
         for (final item in rawTxs) {
@@ -941,11 +1329,19 @@ class AppDatabase extends _$AppDatabase {
           final occurred = occurredStr is String
               ? DateTime.tryParse(occurredStr) ?? DateTime.now()
               : DateTime.now();
+          final rawPlanId = item['planId'];
+          final mappedPlanId = rawPlanId is int ? planIdMap[rawPlanId] : null;
           await into(transactions).insert(
             TransactionsCompanion.insert(
               categoryId: mappedCatId,
               amountCents: amount,
               entryType: Value((item['entryType'] as String?) ?? 'expense'),
+              recurrenceKind: Value(
+                (item['recurrenceKind'] as String?) ?? 'once',
+              ),
+              planId: Value(mappedPlanId),
+              installmentIndex: Value(item['installmentIndex'] as int?),
+              installmentTotal: Value(item['installmentTotal'] as int?),
               note: Value((item['note'] as String?) ?? ''),
               occurredAt: occurred,
             ),
@@ -960,14 +1356,23 @@ class AppDatabase extends _$AppDatabase {
           if (item is! Map<String, dynamic>) continue;
           final target = (item['targetCents'] as int?) ?? 0;
           if (target < 0) continue;
+          final saved = (item['savedCents'] as int?) ?? 0;
           final targetDateStr = item['targetDate'];
+          final highestCelebrated =
+              (item['highestMilestoneCelebrated'] as int?) ??
+              JarMilestoneDetector.highestReached(
+                savedCents: saved,
+                targetCents: target,
+              );
           final newJarId = await into(keepJars).insert(
             KeepJarsCompanion.insert(
               name: (item['name'] as String?) ?? 'Keep Jar',
               iconKey: Value((item['iconKey'] as String?) ?? 'savings'),
               colorKey: Value((item['colorKey'] as String?) ?? 'sage'),
+              photoPath: Value(item['photoPath'] as String?),
               targetCents: Value(target),
-              savedCents: Value((item['savedCents'] as int?) ?? 0),
+              savedCents: Value(saved),
+              highestMilestoneCelebrated: Value(highestCelebrated),
               budgetLimitCents: Value((item['budgetLimitCents'] as int?) ?? 0),
               budgetCycle: Value(
                 (item['budgetCycle'] as String?) ?? 'monthly',
@@ -1014,6 +1419,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> resetAllLocalData() async {
     await transaction(() async {
       await delete(transactions).go();
+      await delete(recurringPlans).go();
       await delete(jarEntries).go();
       await delete(keepJars).go();
       await delete(categories).go();

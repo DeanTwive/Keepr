@@ -80,8 +80,7 @@ final themeModeProvider = Provider<ThemeMode>((ref) {
 /// Custom app theme seed color persisted in local SQLite (defaults to green).
 final themeSeedColorProvider = Provider<Color>((ref) {
   final value = ref.watch(profileStreamProvider).value?.themeColorValue;
-  if (value == null) return KeeprTheme.defaultSeedColor;
-  return Color(value);
+  return KeeprTheme.sanitizeSeedColor(value);
 });
 
 /// Selected month displayed on the Home spending calendar.

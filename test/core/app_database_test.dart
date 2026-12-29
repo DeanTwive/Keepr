@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:keepr/core/database/app_database.dart';
 import 'package:keepr/core/models/budget_cycle.dart';
+import 'package:keepr/core/utils/installment_calculator.dart';
 
 void main() {
   late AppDatabase db;
@@ -209,6 +210,8 @@ void main() {
       expect(jars.first.savedCents, 50000);
       expect(jars.first.budgetLimitCents, 0);
       expect(jars.first.budgetCycle, 'monthly');
+      // v5 migration backfills highestMilestoneCelebrated (50k / 200k = 25%).
+      expect(jars.first.highestMilestoneCelebrated, 25);
 
       await migratedDb.updateJarBudget(
         jarId: jars.first.id,
@@ -248,5 +251,111 @@ void main() {
     expect(history.first.deltaCents, -15000);
     expect(history.first.reason, 'Emergency');
     expect(history.last.deltaCents, 50000);
+  });
+
+  test('persists category colorHex and allows updating or clearing it', () async {
+    final catId = await db.createCategory(
+      name: 'Books',
+      iconKey: 'education',
+      colorKey: 'indigo',
+      colorHex: '#4F46E5',
+    );
+    var cats = await db.watchActiveCategories().first;
+    expect(cats.singleWhere((c) => c.id == catId).colorHex, '#4F46E5');
+
+    await db.updateCategory(
+      id: catId,
+      name: 'Books',
+      iconKey: 'education',
+      colorKey: 'rose',
+      colorHex: '#BE4B6A',
+      budgetLimitCents: 0,
+      budgetCycle: BudgetCycle.monthly,
+      isRecurring: false,
+      dueDayOfMonth: null,
+      isWatchlisted: false,
+      rolloverEnabled: false,
+    );
+    cats = await db.watchActiveCategories().first;
+    expect(cats.singleWhere((c) => c.id == catId).colorHex, '#BE4B6A');
+  });
+
+  test('creates subscription plans and materializes due occurrences idempotently', () async {
+    await db.seedDefaultCategoriesIfEmpty();
+    final cats = await db.watchActiveCategories().first;
+
+    final planId = await db.addSubscriptionExpense(
+      categoryId: cats.first.id,
+      amountCents: 49900,
+      startDate: DateTime(2026, 1, 15),
+      cadence: SubscriptionCadence.monthly,
+      note: 'Music Streaming',
+    );
+
+    final createdCount = await db.materializeDueSubscriptions(
+      DateTime(2026, 3, 20),
+    );
+    expect(createdCount, 2); // Feb 15 + Mar 15
+
+    // Running again on the same day must be idempotent (0 duplicates).
+    final duplicateCount = await db.materializeDueSubscriptions(
+      DateTime(2026, 3, 20),
+    );
+    expect(duplicateCount, 0);
+
+    final txs = await db.watchRecentTransactions(limit: 20).first;
+    expect(txs.length, 3);
+    expect(txs.every((t) => t.transaction.planId == planId), isTrue);
+    expect(txs.every((t) => t.transaction.recurrenceKind == 'subscription'), isTrue);
+  });
+
+  test('creates exact integer-cent installment schedule atomically', () async {
+    await db.seedDefaultCategoriesIfEmpty();
+    final cats = await db.watchActiveCategories().first;
+
+    final planId = await db.addInstallmentExpense(
+      categoryId: cats.first.id,
+      totalAmountCents: 100000,
+      months: 3,
+      startDate: DateTime(2026, 1, 31),
+      note: 'Headphones',
+    );
+
+    final txs = await db.watchRecentTransactions(limit: 20).first;
+    expect(txs.length, 3);
+    final sum = txs.fold<int>(0, (acc, t) => acc + t.transaction.amountCents);
+    expect(sum, 100000);
+    expect(txs.every((t) => t.transaction.planId == planId), isTrue);
+    expect(txs.map((t) => t.transaction.installmentIndex).toSet(), {1, 2, 3});
+  });
+
+  test('tracks jar milestone celebrations once and never re-fires after reduce', () async {
+    final jarId = await db.createJar(
+      name: 'Trip',
+      targetCents: 100000,
+      savedCents: 0,
+      photoPath: 'jar_photos/trip.jpg',
+    );
+
+    final firstDeposit = await db.addToJar(jarId: jarId, deltaCents: 55000);
+    expect(firstDeposit?.newlyCelebratedMilestone, 50);
+
+    // Reduce below 50%, then cross 50% again -> must NOT re-celebrate 50%.
+    await db.addToJar(jarId: jarId, deltaCents: -20000, reason: 'Emergency');
+    final reAdd = await db.addToJar(jarId: jarId, deltaCents: 20000);
+    expect(reAdd?.newlyCelebratedMilestone, isNull);
+
+    // Crossing 75% fires 75.
+    final nextTier = await db.addToJar(jarId: jarId, deltaCents: 25000);
+    expect(nextTier?.newlyCelebratedMilestone, 75);
+
+    // Backup roundtrip preserves v5 fields.
+    final json = await db.exportBackupJson();
+    await db.resetAllLocalData();
+    await db.importBackupJson(json);
+
+    final restoredJars = await db.watchJars().first;
+    expect(restoredJars.single.photoPath, 'jar_photos/trip.jpg');
+    expect(restoredJars.single.highestMilestoneCelebrated, 75);
   });
 }

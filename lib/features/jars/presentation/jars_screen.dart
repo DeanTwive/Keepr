@@ -8,7 +8,9 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/cycle_calculator.dart';
+import '../../../core/utils/jar_milestone_detector.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import 'jar_cover_image.dart';
 import 'jar_dialogs.dart';
 
 /// Offline Keep Jars (Named Savings Goals) with optional targets, tap-to-view
@@ -179,10 +181,17 @@ class _KeepJarCard extends StatelessWidget {
     final ratio = hasTarget
         ? (jar.savedCents / jar.targetCents).clamp(0.0, 1.0)
         : 1.0;
-    final percent = (ratio * 100).round();
+    final percent = JarMilestoneDetector.displayPercent(
+      savedCents: jar.savedCents,
+      targetCents: jar.targetCents,
+    );
     final remainingCents = hasTarget
         ? (jar.targetCents - jar.savedCents).clamp(0, jar.targetCents)
         : 0;
+    final containerColor = CategoryCatalog.containerColorFor(
+      jar.colorKey,
+      brightness,
+    );
 
     final dailyHelperCents = hasTarget
         ? CycleCalculator.calculateJarDailyHelperCents(
@@ -193,163 +202,188 @@ class _KeepJarCard extends StatelessWidget {
           )
         : 0;
 
+    final hasPhoto = jar.photoPath != null && jar.photoPath!.trim().isNotEmpty;
+
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
         onTap: onOpenHistory,
-        child: Padding(
-          padding: const EdgeInsets.all(KeeprSpacing.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasPhoto)
+              JarCoverImage(
+                photoPath: jar.photoPath,
+                height: 112,
+                fallbackIcon: CategoryCatalog.iconFor(jar.iconKey),
+                accent: accent,
+                containerColor: containerColor,
+                collapseWhenMissing: true,
+              ),
+            Padding(
+              padding: const EdgeInsets.all(KeeprSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 52,
-                    height: 52,
-                    child: Stack(
-                      alignment: Alignment.center,
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            if (hasTarget)
+                              CircularProgressIndicator(
+                                value: ratio,
+                                strokeWidth: 5,
+                                backgroundColor: colors.surfaceSubtle,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  accent,
+                                ),
+                              )
+                            else
+                              CircleAvatar(
+                                radius: 24,
+                                backgroundColor: containerColor,
+                              ),
+                            Icon(
+                              CategoryCatalog.iconFor(jar.iconKey),
+                              color: accent,
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: KeeprSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              jar.name,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              hasTarget
+                                  ? '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved of ${MoneyFormatter.format(jar.targetCents, currency, hideBalance: hideBalances)}'
+                                  : '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved • Open jar',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.textMuted,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (hasTarget)
+                        Text(
+                          '$percent%',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: accent,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        )
+                      else
+                        Icon(
+                          Icons.history_rounded,
+                          size: 20,
+                          color: colors.textMuted,
+                        ),
+                    ],
+                  ),
+                  if (hasTarget) ...[
+                    const SizedBox(height: KeeprSpacing.sm),
+                    Wrap(
+                      spacing: KeeprSpacing.xs,
+                      runSpacing: KeeprSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (hasTarget)
-                          CircularProgressIndicator(
-                            value: ratio,
-                            strokeWidth: 5,
-                            backgroundColor: colors.surfaceSubtle,
-                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        for (final milestone
+                            in JarMilestoneDetector.milestones)
+                          _MilestonePill(
+                            label: '$milestone%',
+                            reached: JarMilestoneDetector.isReached(
+                              savedCents: jar.savedCents,
+                              targetCents: jar.targetCents,
+                              milestone: milestone,
+                            ),
+                            accent: accent,
+                          ),
+                        if (JarMilestoneDetector.isReached(
+                          savedCents: jar.savedCents,
+                          targetCents: jar.targetCents,
+                          milestone: 100,
+                        ))
+                          Text(
+                            'Goal reached!',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.positive,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          )
+                        else if (dailyHelperCents > 0)
+                          Text(
+                            'Save ${MoneyFormatter.format(dailyHelperCents, currency, hideBalance: hideBalances)}/day',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          )
+                        else if (jar.targetDate != null)
+                          Text(
+                            'By ${_targetFormat.format(jar.targetDate!)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.textMuted,
+                            ),
                           )
                         else
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor: CategoryCatalog.containerColorFor(
-                              jar.colorKey,
-                              brightness,
+                          Text(
+                            '${MoneyFormatter.format(remainingCents, currency, hideBalance: hideBalances)} to go',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.textMuted,
                             ),
                           ),
-                        Icon(
-                          CategoryCatalog.iconFor(jar.iconKey),
-                          color: accent,
-                          size: 20,
-                        ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: KeeprSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          jar.name,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          hasTarget
-                              ? '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved of ${MoneyFormatter.format(jar.targetCents, currency, hideBalance: hideBalances)}'
-                              : '${MoneyFormatter.format(jar.savedCents, currency, hideBalance: hideBalances)} saved • Open jar',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.textMuted,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (hasTarget)
-                    Text(
-                      '$percent%',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: accent,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    )
-                  else
-                    Icon(
-                      Icons.history_rounded,
-                      size: 20,
-                      color: colors.textMuted,
-                    ),
-                ],
-              ),
-              if (hasTarget) ...[
-                const SizedBox(height: KeeprSpacing.sm),
-                Wrap(
-                  spacing: KeeprSpacing.xs,
-                  runSpacing: KeeprSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final milestone in [25, 50, 75, 100])
-                      _MilestonePill(
-                        label: '$milestone%',
-                        reached: percent >= milestone,
-                        accent: accent,
-                      ),
-                    if (percent >= 100)
-                      Text(
-                        'Goal reached!',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.positive,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      )
-                    else if (dailyHelperCents > 0)
-                      Text(
-                        'Save ${MoneyFormatter.format(dailyHelperCents, currency, hideBalance: hideBalances)}/day',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: accent,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      )
-                    else if (jar.targetDate != null)
-                      Text(
-                        'By ${_targetFormat.format(jar.targetDate!)}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      )
-                    else
-                      Text(
-                        '${MoneyFormatter.format(remainingCents, currency, hideBalance: hideBalances)} to go',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      ),
                   ],
-                ),
-              ],
-              const SizedBox(height: KeeprSpacing.md),
+                  const SizedBox(height: KeeprSpacing.md),
 
-              // Clear bottom action bar: "+ Add money", "Reduce", and "Edit"
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      onPressed: onAddMoney,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Add money'),
-                    ),
-                  ),
-                  const SizedBox(width: KeeprSpacing.xs),
-                  OutlinedButton.icon(
-                    onPressed: jar.savedCents > 0 ? onReduce : null,
-                    icon: const Icon(Icons.remove_rounded, size: 18),
-                    label: const Text('Reduce'),
-                  ),
-                  const SizedBox(width: KeeprSpacing.xxs),
-                  IconButton(
-                    tooltip: 'Edit jar',
-                    onPressed: onEdit,
-                    icon: const Icon(Icons.edit_outlined, size: 20),
+                  // Clear bottom action bar: "+ Add money", "Reduce", and "Edit"
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: onAddMoney,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Add money'),
+                        ),
+                      ),
+                      const SizedBox(width: KeeprSpacing.xs),
+                      OutlinedButton.icon(
+                        onPressed: jar.savedCents > 0 ? onReduce : null,
+                        icon: const Icon(Icons.remove_rounded, size: 18),
+                        label: const Text('Reduce'),
+                      ),
+                      const SizedBox(width: KeeprSpacing.xxs),
+                      IconButton(
+                        tooltip: 'Edit jar',
+                        onPressed: onEdit,
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -370,13 +404,14 @@ class _MilestonePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.keeprColors;
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
       padding: const EdgeInsets.symmetric(
         horizontal: KeeprSpacing.xs,
         vertical: 3,
       ),
       decoration: BoxDecoration(
-        color: reached ? accent.withValues(alpha: 0.16) : colors.surfaceSubtle,
+        color: reached ? accent.withValues(alpha: 0.18) : colors.surfaceSubtle,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:keepr/app.dart';
+import 'package:keepr/core/config/app_version.dart';
 import 'package:keepr/core/database/app_database.dart';
+import 'package:keepr/core/models/budget_cycle.dart';
 import 'package:keepr/core/providers/app_providers.dart';
 
 void main() {
@@ -89,11 +91,11 @@ void main() {
       expect(find.text('−₱1,500'), findsOneWidget);
 
       // 5. Segmented cycle toggle switches smoothly to Daily (₱1,500 exceeds ~₱323 daily budget).
-      await tester.scrollUntilVisible(
-        find.text('Daily'),
-        -200,
-        scrollable: find.byType(Scrollable).first,
+      await tester.drag(
+        find.byType(Scrollable).first,
+        const Offset(0, 800),
       );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Daily'));
       await tester.pumpAndSettle();
       expect(find.text('Over budget • Easy to adjust'), findsOneWidget);
@@ -163,23 +165,148 @@ void main() {
       expect(find.text('Emergency'), findsOneWidget);
       expect(find.text('−₱200'), findsOneWidget);
 
-      // Dismiss history sheet and verify Settings theme color defaults to Keepr Green.
+      // Dismiss history sheet and verify Settings calm storage message & theme color.
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
+      expect(find.text('Private & saved on your device'), findsOneWidget);
+      expect(find.textContaining('SQLite'), findsNothing);
       await tester.scrollUntilVisible(
         find.text('Theme color'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('Keepr Green (Default)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('${AppVersion.appName} ${AppVersion.displayLabel}'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.text('${AppVersion.appName} ${AppVersion.displayLabel}'),
+        findsOneWidget,
+      );
     } finally {
       // Unmount widget tree and flush Drift's zero-duration stream cleanup timers.
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
       await db.close();
+    }
+  });
+
+  testWidgets('Home Budget button, signed calendar on 360px, installment split, and milestone dialog', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+
+    // Narrow 360px phone with 1.5x accessibility text scale.
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+
+    try {
+      await tester.runAsync(() async {
+        await db.completeOnboarding(
+          name: 'Warren',
+          currencyCode: 'PHP',
+          defaultCycle: BudgetCycle.monthly,
+          cycleBudgetCents: 2000000,
+        );
+        final cats = await db.watchActiveCategories().first;
+        await db.addTransaction(
+          categoryId: cats.first.id,
+          amountCents: 150000, // ₱1,500 -> should appear as -1.5k on calendar
+          occurredAt: DateTime.now(),
+          note: 'Groceries',
+        );
+        await db.createJar(
+          name: 'London',
+          targetCents: 100000,
+          savedCents: 0,
+          photoPath: 'jar_photos/missing_on_disk.jpg',
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [databaseProvider.overrideWithValue(db)],
+          child: const KeeprApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Home "Budget" AppBar button opens Set overall budget dialog directly.
+      expect(find.text('Budget'), findsOneWidget);
+      await tester.tap(find.text('Budget'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set overall budget'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      // 2. Calendar displays signed negative expense amount (-1.5k) with zero overflow.
+      await tester.scrollUntilVisible(
+        find.text('-1.5k'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('-1.5k'), findsOneWidget);
+
+      // 3. Quick Add Installment mode splits ₱6,000 across 3 months.
+      await tester.tap(find.byTooltip('Quick add expense'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '6000');
+      await tester.pump();
+      await tester.ensureVisible(find.text('Repeat or split payment'));
+      await tester.tap(find.text('Repeat or split payment'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Installment'));
+      await tester.tap(find.text('Installment'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('3 mo'));
+      await tester.tap(find.text('3 mo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('₱2,000 / month × 3 months'), findsOneWidget);
+      await tester.ensureVisible(find.text('Split ₱6,000 ÷ 3 mo'));
+      await tester.tap(find.text('Split ₱6,000 ÷ 3 mo'));
+      await tester.pumpAndSettle();
+
+      final installmentCount = await tester.runAsync(() async {
+        final txs = await db.watchRecentTransactions(limit: 20).first;
+        return txs
+            .where((t) => t.transaction.recurrenceKind == 'installment')
+            .length;
+      });
+      expect(installmentCount, 3);
+
+      // 4. Jars tab handles missing photo file gracefully and triggers 25% milestone celebration.
+      await tester.tap(find.text('Jars'));
+      await tester.pumpAndSettle();
+      expect(find.text('London'), findsOneWidget);
+
+      await tester.tap(find.text('Add money'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '300');
+      await tester.pump();
+      await tester.ensureVisible(find.text('Add ₱300 to London'));
+      await tester.tap(find.text('Add ₱300 to London'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('25% milestone'), findsOneWidget);
+      expect(find.text('Quarter of the way!'), findsOneWidget);
+      await tester.ensureVisible(find.text('Keep going'));
+      await tester.tap(find.text('Keep going'));
+      await tester.pumpAndSettle();
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+      await tester.runAsync(() => db.close());
     }
   });
 }

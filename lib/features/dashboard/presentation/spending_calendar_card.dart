@@ -89,7 +89,7 @@ class SpendingCalendarCard extends ConsumerWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(KeeprSpacing.lg),
+        padding: const EdgeInsets.all(KeeprSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -136,7 +136,9 @@ class SpendingCalendarCard extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '+${MoneyFormatter.format(monthIncomeTotal, currency, hideBalance: hideBalances)} in',
+                      hideBalances
+                          ? '${MoneyFormatter.format(monthIncomeTotal, currency, hideBalance: true)} in'
+                          : '${MoneyFormatter.format(monthIncomeTotal, currency, showPlusSign: true)} in',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.positive,
                         fontWeight: FontWeight.w700,
@@ -222,7 +224,7 @@ class SpendingCalendarCard extends ConsumerWidget {
                 crossAxisCount: 7,
                 mainAxisSpacing: 4,
                 crossAxisSpacing: 4,
-                childAspectRatio: 0.92,
+                childAspectRatio: 0.86,
               ),
               itemBuilder: (context, index) {
                 final dayNumber = index - leadingBlanks + 1;
@@ -241,82 +243,118 @@ class SpendingCalendarCard extends ConsumerWidget {
                 final incCents = incomeByDay[dayNumber] ?? 0;
                 final dayTxs = txsByDay[dayNumber] ?? const [];
 
-                return InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () {
-                    if (dayTxs.isEmpty) {
-                      showQuickAddSheet(context, initialDate: date);
-                    } else {
-                      _showDayActivitySheet(
-                        context,
-                        date: date,
-                        items: dayTxs,
-                        currency: currency,
-                        hideBalances: hideBalances,
-                      );
-                    }
-                  },
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: isToday
-                          ? theme.colorScheme.primary.withValues(alpha: 0.1)
-                          : null,
-                      borderRadius: BorderRadius.circular(12),
-                      border: isToday
-                          ? Border.all(
-                              color: theme.colorScheme.primary,
-                              width: 1.5,
-                            )
-                          : null,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          '$dayNumber',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontWeight: isToday
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                            color: isToday
-                                ? theme.colorScheme.primary
-                                : isFuture
-                                ? colors.textMuted.withValues(alpha: 0.55)
-                                : theme.colorScheme.onSurface,
-                          ),
+                final semanticsDate = DateFormat('MMMM d').format(date);
+                final semanticsAmount = hideBalances
+                    ? ''
+                    : expCents > 0
+                    ? ', spent ${MoneyFormatter.format(expCents, currency)}'
+                    : incCents > 0
+                    ? ', income ${MoneyFormatter.format(incCents, currency)}'
+                    : '';
+
+                return Semantics(
+                  button: true,
+                  label: '$semanticsDate$semanticsAmount',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      if (dayTxs.isEmpty) {
+                        showQuickAddSheet(context, initialDate: date);
+                      } else {
+                        _showDayActivitySheet(
+                          context,
+                          date: date,
+                          items: dayTxs,
+                          currency: currency,
+                          hideBalances: hideBalances,
+                        );
+                      }
+                    },
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.2,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isToday
+                              ? theme.colorScheme.primary.withValues(alpha: 0.1)
+                              : null,
+                          borderRadius: BorderRadius.circular(12),
+                          border: isToday
+                              ? Border.all(
+                                  color: theme.colorScheme.primary,
+                                  width: 1.5,
+                                )
+                              : null,
                         ),
-                        if (expCents > 0)
-                          Text(
-                            MoneyFormatter.formatCompact(
-                              expCents,
-                              currency,
-                              hideBalance: hideBalances,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 2,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              '$dayNumber',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: isToday
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: isToday
+                                    ? theme.colorScheme.primary
+                                    : isFuture
+                                    ? colors.textMuted.withValues(alpha: 0.55)
+                                    : theme.colorScheme.onSurface,
+                              ),
                             ),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              height: 1.1,
-                              color: colors.softAlert,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          )
-                        else if (incCents > 0)
-                          Text(
-                            '+${MoneyFormatter.formatCompact(incCents, currency, hideBalance: hideBalances)}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              height: 1.1,
-                              color: colors.positive,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          )
-                        else
-                          const SizedBox(height: 11),
-                      ],
+                            if (expCents > 0)
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  MoneyFormatter.formatCompact(
+                                    -expCents,
+                                    currency,
+                                    hideBalance: hideBalances,
+                                  ),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    height: 1.1,
+                                    color: colors.softAlert,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              )
+                            else if (incCents > 0)
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  MoneyFormatter.formatCompact(
+                                    incCents,
+                                    currency,
+                                    hideBalance: hideBalances,
+                                    showPlusSign: true,
+                                  ),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    height: 1.1,
+                                    color: colors.positive,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                ),
+                              )
+                            else
+                              const SizedBox(height: 11),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 );
@@ -414,19 +452,31 @@ class SpendingCalendarCard extends ConsumerWidget {
                       final hasNote = item.transaction.note.trim().isNotEmpty;
                       final iconColor = isIncome
                           ? colors.positive
-                          : CategoryCatalog.colorFor(
-                              item.category.colorKey,
-                              brightness,
+                          : CategoryCatalog.resolveColor(
+                              colorKey: item.category.colorKey,
+                              colorHex: item.category.colorHex,
+                              brightness: brightness,
                             );
+
+                      final tx = item.transaction;
+                      final String? planBadge =
+                          tx.recurrenceKind == 'subscription'
+                          ? 'Sub'
+                          : tx.recurrenceKind == 'installment' &&
+                                tx.installmentIndex != null &&
+                                tx.installmentTotal != null
+                          ? '${tx.installmentIndex}/${tx.installmentTotal}'
+                          : null;
 
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: CircleAvatar(
                           backgroundColor: isIncome
                               ? colors.positiveContainer
-                              : CategoryCatalog.containerColorFor(
-                                  item.category.colorKey,
-                                  brightness,
+                              : CategoryCatalog.resolveContainerColor(
+                                  colorKey: item.category.colorKey,
+                                  colorHex: item.category.colorHex,
+                                  brightness: brightness,
                                 ),
                           child: Icon(
                             isIncome
@@ -438,13 +488,42 @@ class SpendingCalendarCard extends ConsumerWidget {
                             size: 20,
                           ),
                         ),
-                        title: Text(
-                          hasNote
-                              ? item.transaction.note
-                              : (isIncome ? 'Income' : item.category.name),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                hasNote
+                                    ? item.transaction.note
+                                    : (isIncome ? 'Income' : item.category.name),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (planBadge != null) ...[
+                              const SizedBox(width: KeeprSpacing.xs),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  planBadge,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    color: theme.colorScheme.onPrimaryContainer,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         subtitle: Text(
                           isIncome ? 'Income' : item.category.name,
