@@ -6,21 +6,11 @@ import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/keepr_theme.dart';
 
-class _OverallBudgetResult {
-  const _OverallBudgetResult({
-    required this.cycle,
-    required this.amountCents,
-  });
-
-  final BudgetCycle cycle;
-  final int amountCents;
-}
-
 /// Shared dialog for setting the user's overall Daily / Weekly / Monthly budget.
 ///
-/// Accessible directly from both the Home dashboard ("Budget" / "Set budget")
-/// and the Budgets screen wallet card. Resets any Home cycle override on save
-/// so the newly chosen cycle is immediately reflected.
+/// Accessible directly from both the Home dashboard ("Set budget") and the
+/// Budgets screen wallet card. Commits to local SQLite before closing and
+/// resets any Home cycle override so the updated budget appears immediately.
 Future<bool> showOverallBudgetDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -31,7 +21,7 @@ Future<bool> showOverallBudgetDialog(
   final currentCents = profile?.cycleBudgetCents ?? 0;
   final initialCycle = BudgetCycle.fromStorageKey(profile?.defaultCycle);
 
-  final result = await showDialog<_OverallBudgetResult>(
+  final saved = await showDialog<bool>(
     context: context,
     builder: (_) => _OverallBudgetDialog(
       currentCents: currentCents,
@@ -42,17 +32,10 @@ Future<bool> showOverallBudgetDialog(
     ),
   );
 
-  if (result == null) return false;
-
-  await ref.read(databaseProvider).updateProfile(
-        defaultCycle: result.cycle,
-        cycleBudgetCents: result.amountCents,
-      );
-  ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
-  return true;
+  return saved == true;
 }
 
-class _OverallBudgetDialog extends StatefulWidget {
+class _OverallBudgetDialog extends ConsumerStatefulWidget {
   const _OverallBudgetDialog({
     required this.currentCents,
     required this.initialCycle,
@@ -66,12 +49,14 @@ class _OverallBudgetDialog extends StatefulWidget {
   final VoidCallback? onManageAllBudgets;
 
   @override
-  State<_OverallBudgetDialog> createState() => _OverallBudgetDialogState();
+  ConsumerState<_OverallBudgetDialog> createState() =>
+      _OverallBudgetDialogState();
 }
 
-class _OverallBudgetDialogState extends State<_OverallBudgetDialog> {
+class _OverallBudgetDialogState extends ConsumerState<_OverallBudgetDialog> {
   late final TextEditingController _controller;
   late BudgetCycle _selectedCycle;
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -91,14 +76,23 @@ class _OverallBudgetDialogState extends State<_OverallBudgetDialog> {
     super.dispose();
   }
 
-  void _submit() {
-    final parsed = MoneyFormatter.parseToMinorUnits(
-      _controller.text,
-      widget.currency,
-    );
-    Navigator.of(context).pop(
-      _OverallBudgetResult(cycle: _selectedCycle, amountCents: parsed),
-    );
+  Future<void> _submit() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      final parsed = MoneyFormatter.parseToMinorUnits(
+        _controller.text,
+        widget.currency,
+      );
+      await ref.read(databaseProvider).updateProfile(
+            defaultCycle: _selectedCycle,
+            cycleBudgetCents: parsed,
+          );
+      ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
+      if (mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   @override
@@ -115,15 +109,27 @@ class _OverallBudgetDialogState extends State<_OverallBudgetDialog> {
               segments: const [
                 ButtonSegment(
                   value: BudgetCycle.daily,
-                  label: Text('Daily', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(
+                    'Daily',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 ButtonSegment(
                   value: BudgetCycle.weekly,
-                  label: Text('Weekly', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(
+                    'Weekly',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 ButtonSegment(
                   value: BudgetCycle.monthly,
-                  label: Text('Monthly', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  label: Text(
+                    'Monthly',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
               selected: {_selectedCycle},
@@ -154,10 +160,12 @@ class _OverallBudgetDialogState extends State<_OverallBudgetDialog> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    widget.onManageAllBudgets!();
-                  },
+                  onPressed: _isSaving
+                      ? null
+                      : () {
+                          Navigator.of(context).pop(false);
+                          widget.onManageAllBudgets!();
+                        },
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: KeeprSpacing.xs,
@@ -173,11 +181,11 @@ class _OverallBudgetDialogState extends State<_OverallBudgetDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: _submit,
+          onPressed: _isSaving ? null : _submit,
           child: const Text('Save'),
         ),
       ],

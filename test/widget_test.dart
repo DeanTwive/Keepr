@@ -118,14 +118,13 @@ void main() {
       expect(find.text('Over budget by ₱6,500'), findsOneWidget);
       expect(find.text('Save for it in a Keep Jar'), findsOneWidget);
 
-      // 7. Save for it in a Keep Jar, then verify Budgets no longer shows Jar row & shows Payday schedule.
+      // 7. Save for it in a Keep Jar, then verify Budgets shows Payday schedule & cycle toggle.
       await tester.tap(find.text('Save for it in a Keep Jar'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Budgets'));
       await tester.pumpAndSettle();
       expect(find.text('Payday: Every 1st'), findsOneWidget);
-      expect(find.text('Set budget'), findsNothing);
 
       // 8. Re-open Quick Add (+), switch to Save mode, and save ₱1,000 to Planned buy.
       await tester.tap(find.byTooltip('Quick add expense'));
@@ -242,9 +241,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Home "Budget" AppBar button opens Set overall budget dialog directly.
-      expect(find.text('Budget'), findsOneWidget);
-      await tester.tap(find.text('Budget'));
+      // 1. Home "Set budget" AppBar button opens Set overall budget dialog directly.
+      expect(find.text('Set budget'), findsOneWidget);
+      await tester.tap(find.text('Set budget'));
       await tester.pumpAndSettle();
       expect(find.text('Set overall budget'), findsOneWidget);
       await tester.tap(find.text('Cancel'));

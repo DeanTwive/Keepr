@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 
 import '../models/budget_cycle.dart';
+import 'bill_date_logic.dart';
 
 /// Represents a calendar-bounded budget period [start, endExclusive).
 class CyclePeriod {
@@ -297,16 +298,18 @@ abstract final class CycleCalculator {
     for (final cat in categories) {
       if (cat.budgetLimitCents <= 0) continue;
 
-      // One-time bills only apply to the cycle containing their due date.
-      if (cat.budgetCycle == BudgetCycle.once) {
-        final due = cat.oneTimeDueDate;
-        if (due != null) {
-          final dueDay = DateTime(due.year, due.month, due.day);
-          final inPeriod =
-              !dueDay.isBefore(period.start) &&
-              dueDay.isBefore(period.endExclusive);
-          if (!inPeriod) continue;
-        }
+      // Recurring and one-time bills only apply to cycles on/after their
+      // startDate and matching their nextDueDate — future-month bills (e.g.
+      // starting Jan 5 while today is Dec 30) never deduct from this cycle.
+      if (cat.isRecurring || cat.budgetCycle == BudgetCycle.once) {
+        final activeInPeriod = BillDateLogic.isBillActiveInPeriod(
+          startDate: cat.startDate,
+          nextDueDate: cat.nextDueDate,
+          oneTimeDueDate: cat.oneTimeDueDate,
+          billCycle: cat.budgetCycle,
+          period: period,
+        );
+        if (!activeInPeriod) continue;
       }
 
       final scaledLimit = convertLimitToCycle(
@@ -492,6 +495,8 @@ class CategoryBudgetInput {
     required this.budgetLimitCents,
     required this.budgetCycle,
     required this.isRecurring,
+    this.startDate,
+    this.nextDueDate,
     this.oneTimeDueDate,
   });
 
@@ -499,6 +504,8 @@ class CategoryBudgetInput {
   final int budgetLimitCents;
   final BudgetCycle budgetCycle;
   final bool isRecurring;
+  final DateTime? startDate;
+  final DateTime? nextDueDate;
   final DateTime? oneTimeDueDate;
 }
 

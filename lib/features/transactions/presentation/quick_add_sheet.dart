@@ -11,6 +11,7 @@ import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
+import '../../../core/utils/bill_date_logic.dart';
 import '../../../core/utils/cycle_calculator.dart';
 import '../../../core/utils/installment_calculator.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
@@ -490,17 +491,27 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       top: false,
       child: Padding(
         padding: EdgeInsets.only(bottom: bottomInset),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            KeeprSpacing.xl,
-            0,
-            KeeprSpacing.xl,
-            KeeprSpacing.lg,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (MediaQuery.sizeOf(context).height * 0.88 - bottomInset)
+                .clamp(280.0, 900.0),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    KeeprSpacing.xl,
+                    0,
+                    KeeprSpacing.xl,
+                    KeeprSpacing.md,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
               // Header row: title + date pill + delete (if editing)
               Row(
                 children: [
@@ -910,17 +921,34 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                   ),
                 ],
               ],
-              const SizedBox(height: KeeprSpacing.lg),
+                    ],
+                  ),
+                ),
+              ),
 
-              // Primary Save button (clears keyboard and Android bottom nav bar)
-              FilledButton(
-                onPressed: canSave
-                    ? () => _save(categories, jars, currency)
-                    : null,
-                child: Text(
-                  saveLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              // Sticky primary Save footer (always visible above keyboard & nav bar)
+              Container(
+                padding: const EdgeInsets.fromLTRB(
+                  KeeprSpacing.xl,
+                  KeeprSpacing.sm,
+                  KeeprSpacing.xl,
+                  KeeprSpacing.md,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceElevated,
+                  border: Border(
+                    top: BorderSide(color: colors.borderSubtle),
+                  ),
+                ),
+                child: FilledButton(
+                  onPressed: canSave
+                      ? () => _save(categories, jars, currency)
+                      : null,
+                  child: Text(
+                    saveLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ],
@@ -1225,7 +1253,11 @@ class _ExpensePlanSection extends StatelessWidget {
                     ),
                     const SizedBox(height: KeeprSpacing.xs),
                     Text(
-                      amountCents > 0
+                      BillDateLogic.dateOnly(
+                            startDate,
+                          ).isAfter(BillDateLogic.dateOnly(DateTime.now()))
+                          ? 'Scheduled in Upcoming for ${DateFormat('MMM d, yyyy').format(startDate)} — won\'t count toward today\'s expenses until paid.'
+                          : amountCents > 0
                           ? 'Logs ${MoneyFormatter.format(amountCents, currency)} now, then repeats ${cadence.label.toLowerCase()} (next on ${DateFormat('MMM d, yyyy').format(nextSubDate)}).'
                           : 'Repeats automatically ${cadence.label.toLowerCase()} offline. You can pause it anytime.',
                       style: theme.textTheme.bodySmall?.copyWith(

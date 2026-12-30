@@ -358,4 +358,193 @@ void main() {
     expect(restoredJars.single.photoPath, 'jar_photos/trip.jpg');
     expect(restoredJars.single.highestMilestoneCelebrated, 75);
   });
+
+  test('future-dated bill (Jan 5 on Dec 30) stays Upcoming until Mark as Paid', () async {
+    final billId = await db.createCategory(
+      name: 'January Rent',
+      iconKey: 'receipt',
+      colorKey: 'amber',
+      budgetLimitCents: 800000,
+      budgetCycle: BudgetCycle.monthly,
+      isRecurring: true,
+      startDate: DateTime(2027, 1, 5),
+      nextDueDate: DateTime(2027, 1, 5),
+    );
+
+    // Zero transactions exist before user taps Mark as Paid.
+    final txsBefore = await db.watchRecentTransactions(limit: 20).first;
+    expect(txsBefore, isEmpty);
+
+    final catsBefore = await db.watchActiveCategories().first;
+    final billBefore = catsBefore.singleWhere((c) => c.id == billId);
+    expect(billBefore.startDate, DateTime(2027, 1, 5));
+    expect(billBefore.nextDueDate, DateTime(2027, 1, 5));
+
+    // Marking as paid logs the real expense AND advances nextDueDate to Feb 5, 2027.
+    final ok = await db.markBillAsPaid(
+      categoryId: billId,
+      paidAt: DateTime(2027, 1, 5, 10, 0),
+    );
+    expect(ok, isTrue);
+
+    final txsAfter = await db.watchRecentTransactions(limit: 20).first;
+    expect(txsAfter.length, 1);
+    expect(txsAfter.first.transaction.amountCents, 800000);
+    expect(txsAfter.first.transaction.categoryId, billId);
+
+    final catsAfter = await db.watchActiveCategories().first;
+    final billAfter = catsAfter.singleWhere((c) => c.id == billId);
+    expect(billAfter.nextDueDate, DateTime(2027, 2, 5));
+
+    // Backup roundtrip preserves v6 startDate & nextDueDate.
+    final json = await db.exportBackupJson();
+    await db.resetAllLocalData();
+    await db.importBackupJson(json);
+    final restoredBill = (await db.watchActiveCategories().first)
+        .singleWhere((c) => c.name == 'January Rent');
+    expect(restoredBill.startDate, DateTime(2027, 1, 5));
+    expect(restoredBill.nextDueDate, DateTime(2027, 2, 5));
+  });
+
+  test('future-dated subscription stays in Upcoming with zero premature transactions', () async {
+    await db.seedDefaultCategoriesIfEmpty();
+    final cats = await db.watchActiveCategories().first;
+
+    final planId = await db.addSubscriptionExpense(
+      categoryId: cats.first.id,
+      amountCents: 39900,
+      startDate: DateTime(2027, 1, 5),
+      cadence: SubscriptionCadence.monthly,
+      note: 'Cloud Storage',
+      now: DateTime(2026, 12, 30),
+    );
+
+    // Must NOT insert a December transaction!
+    expect(await db.watchRecentTransactions(limit: 20).first, isEmpty);
+
+    final plans = await db.watchActivePlansWithCategory().first;
+    expect(plans.length, 1);
+    expect(plans.single.plan.id, planId);
+    expect(plans.single.plan.nextDueDate, DateTime(2027, 1, 5));
+
+    // Mark subscription paid -> logs 1 expense and advances nextDueDate to Feb 5, 2027.
+    final paid = await db.markSubscriptionPlanPaid(
+      planId: planId,
+      paidAt: DateTime(2027, 1, 5),
+    );
+    expect(paid, isTrue);
+    expect((await db.watchRecentTransactions(limit: 20).first).length, 1);
+
+    final updatedPlans = await db.watchActivePlansWithCategory().first;
+    expect(updatedPlans.single.plan.nextDueDate, DateTime(2027, 2, 5));
+  });
+
+  test('upgrades schema v5 SQLite database to v6 cleanly', () async {
+    final v5Db = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) {
+          raw.execute('''
+            CREATE TABLE user_profiles (
+              id INTEGER NOT NULL DEFAULT 1 PRIMARY KEY,
+              name TEXT NOT NULL DEFAULT '',
+              currency_code TEXT NOT NULL DEFAULT 'PHP',
+              default_cycle TEXT NOT NULL DEFAULT 'monthly',
+              cycle_budget_cents INTEGER NOT NULL DEFAULT 0,
+              week_start_day INTEGER NOT NULL DEFAULT 1,
+              payday_day_of_month INTEGER NOT NULL DEFAULT 1,
+              income_schedule_type TEXT NOT NULL DEFAULT 'monthly',
+              income_schedule_days TEXT NOT NULL DEFAULT '1',
+              hide_balances INTEGER NOT NULL DEFAULT 0 CHECK (hide_balances IN (0, 1)),
+              onboarding_completed INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_completed IN (0, 1)),
+              theme_color_value INTEGER NOT NULL DEFAULT 4281166415,
+              theme_mode_name TEXT NOT NULL DEFAULT 'system',
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER)),
+              updated_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE categories (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              icon_key TEXT NOT NULL DEFAULT 'category',
+              color_key TEXT NOT NULL DEFAULT 'sage',
+              color_hex TEXT NULL,
+              budget_limit_cents INTEGER NOT NULL DEFAULT 0,
+              budget_cycle TEXT NOT NULL DEFAULT 'monthly',
+              is_recurring INTEGER NOT NULL DEFAULT 0 CHECK (is_recurring IN (0, 1)),
+              due_day_of_month INTEGER NULL,
+              one_time_due_date INTEGER NULL,
+              is_watchlisted INTEGER NOT NULL DEFAULT 0 CHECK (is_watchlisted IN (0, 1)),
+              rollover_enabled INTEGER NOT NULL DEFAULT 0 CHECK (rollover_enabled IN (0, 1)),
+              is_archived INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1)),
+              sort_order INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE recurring_plans (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              plan_kind TEXT NOT NULL,
+              category_id INTEGER NOT NULL REFERENCES categories (id),
+              amount_cents INTEGER NOT NULL,
+              total_amount_cents INTEGER NOT NULL DEFAULT 0,
+              cadence TEXT NOT NULL DEFAULT 'monthly',
+              total_installments INTEGER NULL,
+              anchor_day INTEGER NOT NULL DEFAULT 1,
+              note TEXT NOT NULL DEFAULT '',
+              start_date INTEGER NOT NULL,
+              last_generated_at INTEGER NULL,
+              is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE transactions (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              category_id INTEGER NOT NULL REFERENCES categories (id),
+              amount_cents INTEGER NOT NULL,
+              entry_type TEXT NOT NULL DEFAULT 'expense',
+              recurrence_kind TEXT NOT NULL DEFAULT 'once',
+              plan_id INTEGER NULL REFERENCES recurring_plans (id) ON DELETE SET NULL,
+              installment_index INTEGER NULL,
+              installment_total INTEGER NULL,
+              note TEXT NOT NULL DEFAULT '',
+              occurred_at INTEGER NOT NULL,
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE keep_jars (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              icon_key TEXT NOT NULL DEFAULT 'savings',
+              color_key TEXT NOT NULL DEFAULT 'sage',
+              photo_path TEXT NULL,
+              target_cents INTEGER NOT NULL DEFAULT 0,
+              saved_cents INTEGER NOT NULL DEFAULT 0,
+              highest_milestone_celebrated INTEGER NOT NULL DEFAULT 0,
+              budget_limit_cents INTEGER NOT NULL DEFAULT 0,
+              budget_cycle TEXT NOT NULL DEFAULT 'monthly',
+              target_date INTEGER NULL,
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE TABLE jar_entries (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              jar_id INTEGER NOT NULL REFERENCES keep_jars (id) ON DELETE CASCADE,
+              delta_cents INTEGER NOT NULL,
+              reason TEXT NOT NULL DEFAULT '',
+              occurred_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            INSERT INTO categories (name, is_recurring, due_day_of_month, budget_limit_cents)
+            VALUES ('Rent', 1, 5, 500000);
+            INSERT INTO recurring_plans (plan_kind, category_id, amount_cents, cadence, anchor_day, note, start_date)
+            VALUES ('subscription', 1, 29900, 'monthly', 5, 'Music', 1767571200);
+            PRAGMA user_version = 5;
+          ''');
+        },
+      ),
+    );
+    try {
+      final cats = await v5Db.watchActiveCategories().first;
+      expect(cats.single.name, 'Rent');
+      expect(cats.single.nextDueDate, isNotNull);
+
+      final plans = await v5Db.watchActivePlansWithCategory().first;
+      expect(plans.single.plan.note, 'Music');
+      expect(plans.single.plan.nextDueDate, isNotNull);
+    } finally {
+      await v5Db.close();
+    }
+  });
 }

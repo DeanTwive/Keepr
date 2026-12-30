@@ -10,6 +10,7 @@ import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/cycle_calculator.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import '../../budgets/presentation/budgets_screen.dart';
 import '../../budgets/presentation/overall_budget_dialog.dart';
 import '../../budgets/presentation/rebalance_sheet.dart';
 import '../../transactions/presentation/quick_add_sheet.dart';
@@ -79,7 +80,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
               onManageAllBudgets: widget.onOpenBudgetsTab,
             ),
             icon: const Icon(Icons.tune_rounded, size: 18),
-            label: const Text('Budget'),
+            label: const Text('Set budget'),
             style: TextButton.styleFrom(
               minimumSize: const Size(48, 48),
               padding: const EdgeInsets.symmetric(horizontal: KeeprSpacing.sm),
@@ -219,6 +220,10 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                             item: snapshot.watchlist[i],
                             currency: currency,
                             hideBalances: hideBalances,
+                            onTap: () => showCategoryEditorSheet(
+                              context,
+                              existing: snapshot.watchlist[i].category,
+                            ),
                             onCoverTap: () => showRebalanceSheet(
                               context,
                               targetItem: snapshot.watchlist[i],
@@ -238,11 +243,6 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                 title: 'Recent activity',
                 subtitle:
                     '${filteredTransactions.length} logged ${activeCycle.periodNoun}',
-                trailing: TextButton.icon(
-                  onPressed: () => showQuickAddSheet(context),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add'),
-                ),
               ),
               const SizedBox(height: KeeprSpacing.xs),
               Wrap(
@@ -524,9 +524,15 @@ class _KeepRoomHeroCard extends StatelessWidget {
                           child: InkWell(
                             borderRadius: BorderRadius.circular(10),
                             onTap: onSetBudget,
-                            child: Padding(
+                            child: Container(
                               padding: const EdgeInsets.symmetric(
+                                horizontal: KeeprSpacing.xs,
                                 vertical: KeeprSpacing.xxs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceElevated,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: colors.borderSubtle),
                               ),
                               child: _HeroMetric(
                                 label: '${cycle.label} budget',
@@ -542,6 +548,7 @@ class _KeepRoomHeroCard extends StatelessWidget {
                             ),
                           ),
                         ),
+                        const SizedBox(width: KeeprSpacing.xs),
                         if (summary.totalIncomeCents > 0)
                           Expanded(
                             child: _HeroMetric(
@@ -803,12 +810,14 @@ class _CategoryProgressRow extends StatelessWidget {
     required this.item,
     required this.currency,
     required this.hideBalances,
+    required this.onTap,
     required this.onCoverTap,
   });
 
   final CategoryProgressItem item;
   final CurrencyInfo currency;
   final bool hideBalances;
+  final VoidCallback onTap;
   final VoidCallback onCoverTap;
 
   @override
@@ -828,14 +837,17 @@ class _CategoryProgressRow extends StatelessWidget {
         ? colors.warning
         : catColor;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: KeeprSpacing.md,
-        vertical: KeeprSpacing.sm,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: KeeprSpacing.md,
+          vertical: KeeprSpacing.sm,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           Row(
             children: [
               CircleAvatar(
@@ -924,6 +936,7 @@ class _CategoryProgressRow extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }

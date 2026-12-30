@@ -53,6 +53,13 @@ final jarEntriesProvider = StreamProvider.family<List<JarEntry>, int>((
   return ref.watch(databaseProvider).watchJarEntries(jarId);
 });
 
+/// Active recurring subscriptions and installment plans stream.
+final activePlansProvider = StreamProvider<List<RecurringPlanWithCategory>>((
+  ref,
+) {
+  return ref.watch(databaseProvider).watchActivePlansWithCategory();
+});
+
 /// Theme mode controller (System / Light / Dark), synced with local profile.
 class ThemeModeNotifier extends Notifier<ThemeMode?> {
   @override

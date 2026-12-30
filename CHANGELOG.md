@@ -4,6 +4,20 @@ All notable changes to **keepr** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH+BUILD`).
 
+## [0.6.0+6] - 2026-12-30
+
+### Fixed
+- **Recurring Bill Future-Date Bug (Drift Schema v6)**: Added full `startDate` and `nextDueDate` (`DateTime`) fields to `Categories` and `nextDueDate` to `RecurringPlans` with safe migration & backfill. Adding a bill starting next month (e.g. Jan 5 on Dec 30) no longer deducts from the current month's budget or logs a premature expense.
+- **Dialog Controller Disposal**: Refactored Settings text prompt dialogs into stateful widgets so `TextEditingController` disposes cleanly after exit animations.
+
+### Added
+- **Upcoming & Scheduled Bills vs. Paid Expenses**: Dedicated Upcoming bills and Active subscriptions & installments sections in Budgets with guarded 1-tap `Mark as Paid` (logs the real expense and advances `nextDueDate` with leap-year/month-end clamping) and `Pause` controls.
+- **First Due Date Picker**: Full date picker + smart next-upcoming day chips in Add/Edit Bill so picking day 5 on Dec 30 automatically resolves to Jan 5, 2027.
+- **Offline-First E2E Test Suite (`integration_test/`)**: Human-like end-to-end flows covering guest onboarding, Set budget routing, Quick Add cancel/reopen, cycle toggling, calendar `-` formatting, future-month recurring bill isolation, non-destructive category archiving, and whole-page theme switching.
+
+### Changed
+- **UX Routing & Tap-Count Polish (`A1`–`A10`)**: Sticky `Save` footers in Quick Add & Category Editor, direct tap-to-edit on Home categories (≤ 2 taps to edit color/limit), `Goal photo` promoted to top of Jar Editor + 1-tap camera shortcut in Jar History, synced cycle toggle on Budgets, clear `Set budget` AppBar label + tonal hero edit badge, income indicator dot on multi-activity calendar days, and `Display & theme` moved to the top of Settings.
+
 ## [0.5.0+5] - 2026-12-29
 
 ### Added

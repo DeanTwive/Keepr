@@ -1009,6 +1009,28 @@ class $CategoriesTable extends Categories
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _startDateMeta = const VerificationMeta(
+    'startDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> startDate = GeneratedColumn<DateTime>(
+    'start_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nextDueDateMeta = const VerificationMeta(
+    'nextDueDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> nextDueDate = GeneratedColumn<DateTime>(
+    'next_due_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _oneTimeDueDateMeta = const VerificationMeta(
     'oneTimeDueDate',
   );
@@ -1089,6 +1111,8 @@ class $CategoriesTable extends Categories
     budgetCycle,
     isRecurring,
     dueDayOfMonth,
+    startDate,
+    nextDueDate,
     oneTimeDueDate,
     isWatchlisted,
     rolloverEnabled,
@@ -1169,6 +1193,21 @@ class $CategoriesTable extends Categories
         dueDayOfMonth.isAcceptableOrUnknown(
           data['due_day_of_month']!,
           _dueDayOfMonthMeta,
+        ),
+      );
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(
+        _startDateMeta,
+        startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta),
+      );
+    }
+    if (data.containsKey('next_due_date')) {
+      context.handle(
+        _nextDueDateMeta,
+        nextDueDate.isAcceptableOrUnknown(
+          data['next_due_date']!,
+          _nextDueDateMeta,
         ),
       );
     }
@@ -1256,6 +1295,14 @@ class $CategoriesTable extends Categories
         DriftSqlType.int,
         data['${effectivePrefix}due_day_of_month'],
       ),
+      startDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start_date'],
+      ),
+      nextDueDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_due_date'],
+      ),
       oneTimeDueDate: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}one_time_due_date'],
@@ -1300,7 +1347,13 @@ class Category extends DataClass implements Insertable<Category> {
   final bool isRecurring;
   final int? dueDayOfMonth;
 
-  /// Specific due date when a bill's frequency is 'once'.
+  /// Full calendar date when a recurring or one-time bill starts / is first due.
+  final DateTime? startDate;
+
+  /// Next scheduled unpaid occurrence of this bill (advances when marked paid).
+  final DateTime? nextDueDate;
+
+  /// Legacy specific due date when a bill's frequency is 'once'.
   final DateTime? oneTimeDueDate;
   final bool isWatchlisted;
   final bool rolloverEnabled;
@@ -1316,6 +1369,8 @@ class Category extends DataClass implements Insertable<Category> {
     required this.budgetCycle,
     required this.isRecurring,
     this.dueDayOfMonth,
+    this.startDate,
+    this.nextDueDate,
     this.oneTimeDueDate,
     required this.isWatchlisted,
     required this.rolloverEnabled,
@@ -1337,6 +1392,12 @@ class Category extends DataClass implements Insertable<Category> {
     map['is_recurring'] = Variable<bool>(isRecurring);
     if (!nullToAbsent || dueDayOfMonth != null) {
       map['due_day_of_month'] = Variable<int>(dueDayOfMonth);
+    }
+    if (!nullToAbsent || startDate != null) {
+      map['start_date'] = Variable<DateTime>(startDate);
+    }
+    if (!nullToAbsent || nextDueDate != null) {
+      map['next_due_date'] = Variable<DateTime>(nextDueDate);
     }
     if (!nullToAbsent || oneTimeDueDate != null) {
       map['one_time_due_date'] = Variable<DateTime>(oneTimeDueDate);
@@ -1363,6 +1424,12 @@ class Category extends DataClass implements Insertable<Category> {
       dueDayOfMonth: dueDayOfMonth == null && nullToAbsent
           ? const Value.absent()
           : Value(dueDayOfMonth),
+      startDate: startDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(startDate),
+      nextDueDate: nextDueDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nextDueDate),
       oneTimeDueDate: oneTimeDueDate == null && nullToAbsent
           ? const Value.absent()
           : Value(oneTimeDueDate),
@@ -1388,6 +1455,8 @@ class Category extends DataClass implements Insertable<Category> {
       budgetCycle: serializer.fromJson<String>(json['budgetCycle']),
       isRecurring: serializer.fromJson<bool>(json['isRecurring']),
       dueDayOfMonth: serializer.fromJson<int?>(json['dueDayOfMonth']),
+      startDate: serializer.fromJson<DateTime?>(json['startDate']),
+      nextDueDate: serializer.fromJson<DateTime?>(json['nextDueDate']),
       oneTimeDueDate: serializer.fromJson<DateTime?>(json['oneTimeDueDate']),
       isWatchlisted: serializer.fromJson<bool>(json['isWatchlisted']),
       rolloverEnabled: serializer.fromJson<bool>(json['rolloverEnabled']),
@@ -1408,6 +1477,8 @@ class Category extends DataClass implements Insertable<Category> {
       'budgetCycle': serializer.toJson<String>(budgetCycle),
       'isRecurring': serializer.toJson<bool>(isRecurring),
       'dueDayOfMonth': serializer.toJson<int?>(dueDayOfMonth),
+      'startDate': serializer.toJson<DateTime?>(startDate),
+      'nextDueDate': serializer.toJson<DateTime?>(nextDueDate),
       'oneTimeDueDate': serializer.toJson<DateTime?>(oneTimeDueDate),
       'isWatchlisted': serializer.toJson<bool>(isWatchlisted),
       'rolloverEnabled': serializer.toJson<bool>(rolloverEnabled),
@@ -1426,6 +1497,8 @@ class Category extends DataClass implements Insertable<Category> {
     String? budgetCycle,
     bool? isRecurring,
     Value<int?> dueDayOfMonth = const Value.absent(),
+    Value<DateTime?> startDate = const Value.absent(),
+    Value<DateTime?> nextDueDate = const Value.absent(),
     Value<DateTime?> oneTimeDueDate = const Value.absent(),
     bool? isWatchlisted,
     bool? rolloverEnabled,
@@ -1443,6 +1516,8 @@ class Category extends DataClass implements Insertable<Category> {
     dueDayOfMonth: dueDayOfMonth.present
         ? dueDayOfMonth.value
         : this.dueDayOfMonth,
+    startDate: startDate.present ? startDate.value : this.startDate,
+    nextDueDate: nextDueDate.present ? nextDueDate.value : this.nextDueDate,
     oneTimeDueDate: oneTimeDueDate.present
         ? oneTimeDueDate.value
         : this.oneTimeDueDate,
@@ -1470,6 +1545,10 @@ class Category extends DataClass implements Insertable<Category> {
       dueDayOfMonth: data.dueDayOfMonth.present
           ? data.dueDayOfMonth.value
           : this.dueDayOfMonth,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      nextDueDate: data.nextDueDate.present
+          ? data.nextDueDate.value
+          : this.nextDueDate,
       oneTimeDueDate: data.oneTimeDueDate.present
           ? data.oneTimeDueDate.value
           : this.oneTimeDueDate,
@@ -1498,6 +1577,8 @@ class Category extends DataClass implements Insertable<Category> {
           ..write('budgetCycle: $budgetCycle, ')
           ..write('isRecurring: $isRecurring, ')
           ..write('dueDayOfMonth: $dueDayOfMonth, ')
+          ..write('startDate: $startDate, ')
+          ..write('nextDueDate: $nextDueDate, ')
           ..write('oneTimeDueDate: $oneTimeDueDate, ')
           ..write('isWatchlisted: $isWatchlisted, ')
           ..write('rolloverEnabled: $rolloverEnabled, ')
@@ -1518,6 +1599,8 @@ class Category extends DataClass implements Insertable<Category> {
     budgetCycle,
     isRecurring,
     dueDayOfMonth,
+    startDate,
+    nextDueDate,
     oneTimeDueDate,
     isWatchlisted,
     rolloverEnabled,
@@ -1537,6 +1620,8 @@ class Category extends DataClass implements Insertable<Category> {
           other.budgetCycle == this.budgetCycle &&
           other.isRecurring == this.isRecurring &&
           other.dueDayOfMonth == this.dueDayOfMonth &&
+          other.startDate == this.startDate &&
+          other.nextDueDate == this.nextDueDate &&
           other.oneTimeDueDate == this.oneTimeDueDate &&
           other.isWatchlisted == this.isWatchlisted &&
           other.rolloverEnabled == this.rolloverEnabled &&
@@ -1554,6 +1639,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
   final Value<String> budgetCycle;
   final Value<bool> isRecurring;
   final Value<int?> dueDayOfMonth;
+  final Value<DateTime?> startDate;
+  final Value<DateTime?> nextDueDate;
   final Value<DateTime?> oneTimeDueDate;
   final Value<bool> isWatchlisted;
   final Value<bool> rolloverEnabled;
@@ -1569,6 +1656,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.budgetCycle = const Value.absent(),
     this.isRecurring = const Value.absent(),
     this.dueDayOfMonth = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.nextDueDate = const Value.absent(),
     this.oneTimeDueDate = const Value.absent(),
     this.isWatchlisted = const Value.absent(),
     this.rolloverEnabled = const Value.absent(),
@@ -1585,6 +1674,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     this.budgetCycle = const Value.absent(),
     this.isRecurring = const Value.absent(),
     this.dueDayOfMonth = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.nextDueDate = const Value.absent(),
     this.oneTimeDueDate = const Value.absent(),
     this.isWatchlisted = const Value.absent(),
     this.rolloverEnabled = const Value.absent(),
@@ -1601,6 +1692,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Expression<String>? budgetCycle,
     Expression<bool>? isRecurring,
     Expression<int>? dueDayOfMonth,
+    Expression<DateTime>? startDate,
+    Expression<DateTime>? nextDueDate,
     Expression<DateTime>? oneTimeDueDate,
     Expression<bool>? isWatchlisted,
     Expression<bool>? rolloverEnabled,
@@ -1617,6 +1710,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       if (budgetCycle != null) 'budget_cycle': budgetCycle,
       if (isRecurring != null) 'is_recurring': isRecurring,
       if (dueDayOfMonth != null) 'due_day_of_month': dueDayOfMonth,
+      if (startDate != null) 'start_date': startDate,
+      if (nextDueDate != null) 'next_due_date': nextDueDate,
       if (oneTimeDueDate != null) 'one_time_due_date': oneTimeDueDate,
       if (isWatchlisted != null) 'is_watchlisted': isWatchlisted,
       if (rolloverEnabled != null) 'rollover_enabled': rolloverEnabled,
@@ -1635,6 +1730,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     Value<String>? budgetCycle,
     Value<bool>? isRecurring,
     Value<int?>? dueDayOfMonth,
+    Value<DateTime?>? startDate,
+    Value<DateTime?>? nextDueDate,
     Value<DateTime?>? oneTimeDueDate,
     Value<bool>? isWatchlisted,
     Value<bool>? rolloverEnabled,
@@ -1651,6 +1748,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
       budgetCycle: budgetCycle ?? this.budgetCycle,
       isRecurring: isRecurring ?? this.isRecurring,
       dueDayOfMonth: dueDayOfMonth ?? this.dueDayOfMonth,
+      startDate: startDate ?? this.startDate,
+      nextDueDate: nextDueDate ?? this.nextDueDate,
       oneTimeDueDate: oneTimeDueDate ?? this.oneTimeDueDate,
       isWatchlisted: isWatchlisted ?? this.isWatchlisted,
       rolloverEnabled: rolloverEnabled ?? this.rolloverEnabled,
@@ -1689,6 +1788,12 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
     if (dueDayOfMonth.present) {
       map['due_day_of_month'] = Variable<int>(dueDayOfMonth.value);
     }
+    if (startDate.present) {
+      map['start_date'] = Variable<DateTime>(startDate.value);
+    }
+    if (nextDueDate.present) {
+      map['next_due_date'] = Variable<DateTime>(nextDueDate.value);
+    }
     if (oneTimeDueDate.present) {
       map['one_time_due_date'] = Variable<DateTime>(oneTimeDueDate.value);
     }
@@ -1719,6 +1824,8 @@ class CategoriesCompanion extends UpdateCompanion<Category> {
           ..write('budgetCycle: $budgetCycle, ')
           ..write('isRecurring: $isRecurring, ')
           ..write('dueDayOfMonth: $dueDayOfMonth, ')
+          ..write('startDate: $startDate, ')
+          ..write('nextDueDate: $nextDueDate, ')
           ..write('oneTimeDueDate: $oneTimeDueDate, ')
           ..write('isWatchlisted: $isWatchlisted, ')
           ..write('rolloverEnabled: $rolloverEnabled, ')
@@ -1852,6 +1959,17 @@ class $RecurringPlansTable extends RecurringPlans
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _nextDueDateMeta = const VerificationMeta(
+    'nextDueDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> nextDueDate = GeneratedColumn<DateTime>(
+    'next_due_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _lastGeneratedAtMeta = const VerificationMeta(
     'lastGeneratedAt',
   );
@@ -1903,6 +2021,7 @@ class $RecurringPlansTable extends RecurringPlans
     anchorDay,
     note,
     startDate,
+    nextDueDate,
     lastGeneratedAt,
     isActive,
     createdAt,
@@ -1993,6 +2112,15 @@ class $RecurringPlansTable extends RecurringPlans
     } else if (isInserting) {
       context.missing(_startDateMeta);
     }
+    if (data.containsKey('next_due_date')) {
+      context.handle(
+        _nextDueDateMeta,
+        nextDueDate.isAcceptableOrUnknown(
+          data['next_due_date']!,
+          _nextDueDateMeta,
+        ),
+      );
+    }
     if (data.containsKey('last_generated_at')) {
       context.handle(
         _lastGeneratedAtMeta,
@@ -2063,6 +2191,10 @@ class $RecurringPlansTable extends RecurringPlans
         DriftSqlType.dateTime,
         data['${effectivePrefix}start_date'],
       )!,
+      nextDueDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}next_due_date'],
+      ),
       lastGeneratedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}last_generated_at'],
@@ -2107,6 +2239,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
   final int anchorDay;
   final String note;
   final DateTime startDate;
+  final DateTime? nextDueDate;
   final DateTime? lastGeneratedAt;
   final bool isActive;
   final DateTime createdAt;
@@ -2121,6 +2254,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
     required this.anchorDay,
     required this.note,
     required this.startDate,
+    this.nextDueDate,
     this.lastGeneratedAt,
     required this.isActive,
     required this.createdAt,
@@ -2140,6 +2274,9 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
     map['anchor_day'] = Variable<int>(anchorDay);
     map['note'] = Variable<String>(note);
     map['start_date'] = Variable<DateTime>(startDate);
+    if (!nullToAbsent || nextDueDate != null) {
+      map['next_due_date'] = Variable<DateTime>(nextDueDate);
+    }
     if (!nullToAbsent || lastGeneratedAt != null) {
       map['last_generated_at'] = Variable<DateTime>(lastGeneratedAt);
     }
@@ -2162,6 +2299,9 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
       anchorDay: Value(anchorDay),
       note: Value(note),
       startDate: Value(startDate),
+      nextDueDate: nextDueDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nextDueDate),
       lastGeneratedAt: lastGeneratedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(lastGeneratedAt),
@@ -2186,6 +2326,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
       anchorDay: serializer.fromJson<int>(json['anchorDay']),
       note: serializer.fromJson<String>(json['note']),
       startDate: serializer.fromJson<DateTime>(json['startDate']),
+      nextDueDate: serializer.fromJson<DateTime?>(json['nextDueDate']),
       lastGeneratedAt: serializer.fromJson<DateTime?>(json['lastGeneratedAt']),
       isActive: serializer.fromJson<bool>(json['isActive']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
@@ -2205,6 +2346,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
       'anchorDay': serializer.toJson<int>(anchorDay),
       'note': serializer.toJson<String>(note),
       'startDate': serializer.toJson<DateTime>(startDate),
+      'nextDueDate': serializer.toJson<DateTime?>(nextDueDate),
       'lastGeneratedAt': serializer.toJson<DateTime?>(lastGeneratedAt),
       'isActive': serializer.toJson<bool>(isActive),
       'createdAt': serializer.toJson<DateTime>(createdAt),
@@ -2222,6 +2364,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
     int? anchorDay,
     String? note,
     DateTime? startDate,
+    Value<DateTime?> nextDueDate = const Value.absent(),
     Value<DateTime?> lastGeneratedAt = const Value.absent(),
     bool? isActive,
     DateTime? createdAt,
@@ -2238,6 +2381,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
     anchorDay: anchorDay ?? this.anchorDay,
     note: note ?? this.note,
     startDate: startDate ?? this.startDate,
+    nextDueDate: nextDueDate.present ? nextDueDate.value : this.nextDueDate,
     lastGeneratedAt: lastGeneratedAt.present
         ? lastGeneratedAt.value
         : this.lastGeneratedAt,
@@ -2264,6 +2408,9 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
       anchorDay: data.anchorDay.present ? data.anchorDay.value : this.anchorDay,
       note: data.note.present ? data.note.value : this.note,
       startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      nextDueDate: data.nextDueDate.present
+          ? data.nextDueDate.value
+          : this.nextDueDate,
       lastGeneratedAt: data.lastGeneratedAt.present
           ? data.lastGeneratedAt.value
           : this.lastGeneratedAt,
@@ -2285,6 +2432,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
           ..write('anchorDay: $anchorDay, ')
           ..write('note: $note, ')
           ..write('startDate: $startDate, ')
+          ..write('nextDueDate: $nextDueDate, ')
           ..write('lastGeneratedAt: $lastGeneratedAt, ')
           ..write('isActive: $isActive, ')
           ..write('createdAt: $createdAt')
@@ -2304,6 +2452,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
     anchorDay,
     note,
     startDate,
+    nextDueDate,
     lastGeneratedAt,
     isActive,
     createdAt,
@@ -2322,6 +2471,7 @@ class RecurringPlan extends DataClass implements Insertable<RecurringPlan> {
           other.anchorDay == this.anchorDay &&
           other.note == this.note &&
           other.startDate == this.startDate &&
+          other.nextDueDate == this.nextDueDate &&
           other.lastGeneratedAt == this.lastGeneratedAt &&
           other.isActive == this.isActive &&
           other.createdAt == this.createdAt);
@@ -2338,6 +2488,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
   final Value<int> anchorDay;
   final Value<String> note;
   final Value<DateTime> startDate;
+  final Value<DateTime?> nextDueDate;
   final Value<DateTime?> lastGeneratedAt;
   final Value<bool> isActive;
   final Value<DateTime> createdAt;
@@ -2352,6 +2503,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
     this.anchorDay = const Value.absent(),
     this.note = const Value.absent(),
     this.startDate = const Value.absent(),
+    this.nextDueDate = const Value.absent(),
     this.lastGeneratedAt = const Value.absent(),
     this.isActive = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -2367,6 +2519,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
     this.anchorDay = const Value.absent(),
     this.note = const Value.absent(),
     required DateTime startDate,
+    this.nextDueDate = const Value.absent(),
     this.lastGeneratedAt = const Value.absent(),
     this.isActive = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -2385,6 +2538,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
     Expression<int>? anchorDay,
     Expression<String>? note,
     Expression<DateTime>? startDate,
+    Expression<DateTime>? nextDueDate,
     Expression<DateTime>? lastGeneratedAt,
     Expression<bool>? isActive,
     Expression<DateTime>? createdAt,
@@ -2400,6 +2554,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
       if (anchorDay != null) 'anchor_day': anchorDay,
       if (note != null) 'note': note,
       if (startDate != null) 'start_date': startDate,
+      if (nextDueDate != null) 'next_due_date': nextDueDate,
       if (lastGeneratedAt != null) 'last_generated_at': lastGeneratedAt,
       if (isActive != null) 'is_active': isActive,
       if (createdAt != null) 'created_at': createdAt,
@@ -2417,6 +2572,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
     Value<int>? anchorDay,
     Value<String>? note,
     Value<DateTime>? startDate,
+    Value<DateTime?>? nextDueDate,
     Value<DateTime?>? lastGeneratedAt,
     Value<bool>? isActive,
     Value<DateTime>? createdAt,
@@ -2432,6 +2588,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
       anchorDay: anchorDay ?? this.anchorDay,
       note: note ?? this.note,
       startDate: startDate ?? this.startDate,
+      nextDueDate: nextDueDate ?? this.nextDueDate,
       lastGeneratedAt: lastGeneratedAt ?? this.lastGeneratedAt,
       isActive: isActive ?? this.isActive,
       createdAt: createdAt ?? this.createdAt,
@@ -2471,6 +2628,9 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
     if (startDate.present) {
       map['start_date'] = Variable<DateTime>(startDate.value);
     }
+    if (nextDueDate.present) {
+      map['next_due_date'] = Variable<DateTime>(nextDueDate.value);
+    }
     if (lastGeneratedAt.present) {
       map['last_generated_at'] = Variable<DateTime>(lastGeneratedAt.value);
     }
@@ -2496,6 +2656,7 @@ class RecurringPlansCompanion extends UpdateCompanion<RecurringPlan> {
           ..write('anchorDay: $anchorDay, ')
           ..write('note: $note, ')
           ..write('startDate: $startDate, ')
+          ..write('nextDueDate: $nextDueDate, ')
           ..write('lastGeneratedAt: $lastGeneratedAt, ')
           ..write('isActive: $isActive, ')
           ..write('createdAt: $createdAt')
@@ -4740,6 +4901,8 @@ typedef $$CategoriesTableCreateCompanionBuilder =
       Value<String> budgetCycle,
       Value<bool> isRecurring,
       Value<int?> dueDayOfMonth,
+      Value<DateTime?> startDate,
+      Value<DateTime?> nextDueDate,
       Value<DateTime?> oneTimeDueDate,
       Value<bool> isWatchlisted,
       Value<bool> rolloverEnabled,
@@ -4757,6 +4920,8 @@ typedef $$CategoriesTableUpdateCompanionBuilder =
       Value<String> budgetCycle,
       Value<bool> isRecurring,
       Value<int?> dueDayOfMonth,
+      Value<DateTime?> startDate,
+      Value<DateTime?> nextDueDate,
       Value<DateTime?> oneTimeDueDate,
       Value<bool> isWatchlisted,
       Value<bool> rolloverEnabled,
@@ -4856,6 +5021,16 @@ class $$CategoriesTableFilterComposer
 
   ColumnFilters<int> get dueDayOfMonth => $composableBuilder(
     column: $table.dueDayOfMonth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4989,6 +5164,16 @@ class $$CategoriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get startDate => $composableBuilder(
+    column: $table.startDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get oneTimeDueDate => $composableBuilder(
     column: $table.oneTimeDueDate,
     builder: (column) => ColumnOrderings(column),
@@ -5056,6 +5241,14 @@ class $$CategoriesTableAnnotationComposer
 
   GeneratedColumn<int> get dueDayOfMonth => $composableBuilder(
     column: $table.dueDayOfMonth,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get startDate =>
+      $composableBuilder(column: $table.startDate, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
     builder: (column) => column,
   );
 
@@ -5173,6 +5366,8 @@ class $$CategoriesTableTableManager
                 Value<String> budgetCycle = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
                 Value<int?> dueDayOfMonth = const Value.absent(),
+                Value<DateTime?> startDate = const Value.absent(),
+                Value<DateTime?> nextDueDate = const Value.absent(),
                 Value<DateTime?> oneTimeDueDate = const Value.absent(),
                 Value<bool> isWatchlisted = const Value.absent(),
                 Value<bool> rolloverEnabled = const Value.absent(),
@@ -5188,6 +5383,8 @@ class $$CategoriesTableTableManager
                 budgetCycle: budgetCycle,
                 isRecurring: isRecurring,
                 dueDayOfMonth: dueDayOfMonth,
+                startDate: startDate,
+                nextDueDate: nextDueDate,
                 oneTimeDueDate: oneTimeDueDate,
                 isWatchlisted: isWatchlisted,
                 rolloverEnabled: rolloverEnabled,
@@ -5205,6 +5402,8 @@ class $$CategoriesTableTableManager
                 Value<String> budgetCycle = const Value.absent(),
                 Value<bool> isRecurring = const Value.absent(),
                 Value<int?> dueDayOfMonth = const Value.absent(),
+                Value<DateTime?> startDate = const Value.absent(),
+                Value<DateTime?> nextDueDate = const Value.absent(),
                 Value<DateTime?> oneTimeDueDate = const Value.absent(),
                 Value<bool> isWatchlisted = const Value.absent(),
                 Value<bool> rolloverEnabled = const Value.absent(),
@@ -5220,6 +5419,8 @@ class $$CategoriesTableTableManager
                 budgetCycle: budgetCycle,
                 isRecurring: isRecurring,
                 dueDayOfMonth: dueDayOfMonth,
+                startDate: startDate,
+                nextDueDate: nextDueDate,
                 oneTimeDueDate: oneTimeDueDate,
                 isWatchlisted: isWatchlisted,
                 rolloverEnabled: rolloverEnabled,
@@ -5321,6 +5522,7 @@ typedef $$RecurringPlansTableCreateCompanionBuilder =
       Value<int> anchorDay,
       Value<String> note,
       required DateTime startDate,
+      Value<DateTime?> nextDueDate,
       Value<DateTime?> lastGeneratedAt,
       Value<bool> isActive,
       Value<DateTime> createdAt,
@@ -5337,6 +5539,7 @@ typedef $$RecurringPlansTableUpdateCompanionBuilder =
       Value<int> anchorDay,
       Value<String> note,
       Value<DateTime> startDate,
+      Value<DateTime?> nextDueDate,
       Value<DateTime?> lastGeneratedAt,
       Value<bool> isActive,
       Value<DateTime> createdAt,
@@ -5437,6 +5640,11 @@ class $$RecurringPlansTableFilterComposer
 
   ColumnFilters<DateTime> get startDate => $composableBuilder(
     column: $table.startDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5558,6 +5766,11 @@ class $$RecurringPlansTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get lastGeneratedAt => $composableBuilder(
     column: $table.lastGeneratedAt,
     builder: (column) => ColumnOrderings(column),
@@ -5638,6 +5851,11 @@ class $$RecurringPlansTableAnnotationComposer
 
   GeneratedColumn<DateTime> get startDate =>
       $composableBuilder(column: $table.startDate, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get nextDueDate => $composableBuilder(
+    column: $table.nextDueDate,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get lastGeneratedAt => $composableBuilder(
     column: $table.lastGeneratedAt,
@@ -5739,6 +5957,7 @@ class $$RecurringPlansTableTableManager
                 Value<int> anchorDay = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 Value<DateTime> startDate = const Value.absent(),
+                Value<DateTime?> nextDueDate = const Value.absent(),
                 Value<DateTime?> lastGeneratedAt = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5753,6 +5972,7 @@ class $$RecurringPlansTableTableManager
                 anchorDay: anchorDay,
                 note: note,
                 startDate: startDate,
+                nextDueDate: nextDueDate,
                 lastGeneratedAt: lastGeneratedAt,
                 isActive: isActive,
                 createdAt: createdAt,
@@ -5769,6 +5989,7 @@ class $$RecurringPlansTableTableManager
                 Value<int> anchorDay = const Value.absent(),
                 Value<String> note = const Value.absent(),
                 required DateTime startDate,
+                Value<DateTime?> nextDueDate = const Value.absent(),
                 Value<DateTime?> lastGeneratedAt = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -5783,6 +6004,7 @@ class $$RecurringPlansTableTableManager
                 anchorDay: anchorDay,
                 note: note,
                 startDate: startDate,
+                nextDueDate: nextDueDate,
                 lastGeneratedAt: lastGeneratedAt,
                 isActive: isActive,
                 createdAt: createdAt,

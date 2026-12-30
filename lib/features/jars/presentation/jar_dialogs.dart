@@ -203,6 +203,31 @@ class _JarHistorySheet extends ConsumerWidget {
                     ],
                   ),
                 ),
+                if (JarPhotoStorage.isSupported)
+                  IconButton(
+                    tooltip: 'Change goal photo',
+                    onPressed: () async {
+                      final picked =
+                          await JarPhotoStorage.pickAndPersistJarPhoto();
+                      if (picked == null) return;
+                      final oldPath = jar.photoPath;
+                      await ref.read(databaseProvider).updateJar(
+                            id: jar.id,
+                            name: jar.name,
+                            targetCents: jar.targetCents,
+                            savedCents: jar.savedCents,
+                            iconKey: jar.iconKey,
+                            colorKey: jar.colorKey,
+                            photoPath: picked,
+                            updatePhotoPath: true,
+                            targetDate: jar.targetDate,
+                          );
+                      if (oldPath != null && oldPath != picked) {
+                        await JarPhotoStorage.deletePhoto(oldPath);
+                      }
+                    },
+                    icon: const Icon(Icons.add_a_photo_outlined, size: 20),
+                  ),
                 IconButton(
                   tooltip: 'Edit jar',
                   onPressed: () {
@@ -889,85 +914,6 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
                 ],
               ),
               const SizedBox(height: KeeprSpacing.md),
-              TextField(
-                controller: _nameController,
-                onChanged: (_) => setState(() {}),
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Jar name',
-                  hintText: 'e.g. Emergency cushion, For London',
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.md),
-              TextField(
-                controller: _targetController,
-                keyboardType: TextInputType.numberWithOptions(
-                  decimal: currency.supportsDecimals,
-                ),
-                inputFormatters: [
-                  ThousandsAmountInputFormatter(
-                    allowDecimal: currency.supportsDecimals,
-                  ),
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Goal amount (optional)',
-                  prefixText: '${currency.symbol} ',
-                  helperText: 'Leave blank for an open-ended savings jar.',
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.md),
-              TextField(
-                controller: _savedController,
-                keyboardType: TextInputType.numberWithOptions(
-                  decimal: currency.supportsDecimals,
-                ),
-                inputFormatters: [
-                  ThousandsAmountInputFormatter(
-                    allowDecimal: currency.supportsDecimals,
-                  ),
-                ],
-                decoration: InputDecoration(
-                  labelText: 'Already saved (optional)',
-                  prefixText: '${currency.symbol} ',
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.md),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Target date (optional)'),
-                subtitle: Text(
-                  _targetDate == null
-                      ? 'Optional — set to see a daily saving pace'
-                      : _dateFormat.format(_targetDate!),
-                ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_targetDate != null)
-                      IconButton(
-                        onPressed: () => setState(() => _targetDate = null),
-                        icon: const Icon(Icons.close_rounded, size: 18),
-                      ),
-                    FilledButton.tonal(
-                      onPressed: () async {
-                        final now = DateTime.now();
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate:
-                              _targetDate ?? now.add(const Duration(days: 60)),
-                          firstDate: now,
-                          lastDate: DateTime(now.year + 15),
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _targetDate = picked);
-                        }
-                      },
-                      child: const Text('Pick date'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: KeeprSpacing.sm),
               if (JarPhotoStorage.isSupported) ...[
                 Text(
                   'Goal photo (optional)',
@@ -1073,6 +1019,85 @@ class _JarEditorSheetState extends ConsumerState<_JarEditorSheet> {
                   ),
                 const SizedBox(height: KeeprSpacing.md),
               ],
+              TextField(
+                controller: _nameController,
+                onChanged: (_) => setState(() {}),
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Jar name',
+                  hintText: 'e.g. Emergency cushion, For London',
+                ),
+              ),
+              const SizedBox(height: KeeprSpacing.md),
+              TextField(
+                controller: _targetController,
+                keyboardType: TextInputType.numberWithOptions(
+                  decimal: currency.supportsDecimals,
+                ),
+                inputFormatters: [
+                  ThousandsAmountInputFormatter(
+                    allowDecimal: currency.supportsDecimals,
+                  ),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Goal amount (optional)',
+                  prefixText: '${currency.symbol} ',
+                  helperText: 'Leave blank for an open-ended savings jar.',
+                ),
+              ),
+              const SizedBox(height: KeeprSpacing.md),
+              TextField(
+                controller: _savedController,
+                keyboardType: TextInputType.numberWithOptions(
+                  decimal: currency.supportsDecimals,
+                ),
+                inputFormatters: [
+                  ThousandsAmountInputFormatter(
+                    allowDecimal: currency.supportsDecimals,
+                  ),
+                ],
+                decoration: InputDecoration(
+                  labelText: 'Already saved (optional)',
+                  prefixText: '${currency.symbol} ',
+                ),
+              ),
+              const SizedBox(height: KeeprSpacing.md),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Target date (optional)'),
+                subtitle: Text(
+                  _targetDate == null
+                      ? 'Optional — set to see a daily saving pace'
+                      : _dateFormat.format(_targetDate!),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_targetDate != null)
+                      IconButton(
+                        onPressed: () => setState(() => _targetDate = null),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+                    FilledButton.tonal(
+                      onPressed: () async {
+                        final now = DateTime.now();
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate:
+                              _targetDate ?? now.add(const Duration(days: 60)),
+                          firstDate: now,
+                          lastDate: DateTime(now.year + 15),
+                        );
+                        if (picked != null && mounted) {
+                          setState(() => _targetDate = picked);
+                        }
+                      },
+                      child: const Text('Pick date'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: KeeprSpacing.sm),
               Wrap(
                 spacing: KeeprSpacing.xs,
                 children: [

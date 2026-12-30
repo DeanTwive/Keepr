@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/models/budget_cycle.dart';
 import '../../../core/providers/app_providers.dart';
+import '../../../core/utils/bill_date_logic.dart';
 import '../../../core/utils/cycle_calculator.dart';
 
 /// Per-category spending progress scaled to the active Home cycle.
@@ -105,6 +106,8 @@ final dashboardSnapshotProvider = Provider<AsyncValue<DashboardSnapshot>>((
           budgetLimitCents: c.budgetLimitCents,
           budgetCycle: BudgetCycle.fromStorageKey(c.budgetCycle),
           isRecurring: c.isRecurring,
+          startDate: c.startDate,
+          nextDueDate: c.nextDueDate,
           oneTimeDueDate: c.oneTimeDueDate,
         ),
       )
@@ -141,13 +144,15 @@ final dashboardSnapshotProvider = Provider<AsyncValue<DashboardSnapshot>>((
             toCycle: period.cycle,
             daysInReferenceMonth: monthDays,
           );
-          if (catCycle == BudgetCycle.once && cat.oneTimeDueDate != null) {
-            final due = cat.oneTimeDueDate!;
-            final dueDay = DateTime(due.year, due.month, due.day);
-            final inPeriod =
-                !dueDay.isBefore(period.start) &&
-                dueDay.isBefore(period.endExclusive);
-            if (!inPeriod) scaled = 0;
+          if (cat.isRecurring || catCycle == BudgetCycle.once) {
+            final activeInPeriod = BillDateLogic.isBillActiveInPeriod(
+              startDate: cat.startDate,
+              nextDueDate: cat.nextDueDate,
+              oneTimeDueDate: cat.oneTimeDueDate,
+              billCycle: catCycle,
+              period: period,
+            );
+            if (!activeInPeriod) scaled = 0;
           }
           return CategoryProgressItem(
             category: cat,

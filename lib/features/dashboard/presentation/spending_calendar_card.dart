@@ -308,23 +308,40 @@ class SpendingCalendarCard extends ConsumerWidget {
                             if (expCents > 0)
                               FittedBox(
                                 fit: BoxFit.scaleDown,
-                                child: Text(
-                                  MoneyFormatter.formatCompact(
-                                    -expCents,
-                                    currency,
-                                    hideBalance: hideBalances,
-                                  ),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontSize: 10,
-                                    height: 1.1,
-                                    color: colors.softAlert,
-                                    fontWeight: FontWeight.w700,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      MoneyFormatter.formatCompact(
+                                        -expCents,
+                                        currency,
+                                        hideBalance: hideBalances,
+                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontSize: 10,
+                                            height: 1.1,
+                                            color: colors.softAlert,
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                      maxLines: 1,
+                                      softWrap: false,
+                                    ),
+                                    if (incCents > 0) ...[
+                                      const SizedBox(width: 2),
+                                      Container(
+                                        width: 5,
+                                        height: 5,
+                                        decoration: BoxDecoration(
+                                          color: colors.positive,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
                                     ],
-                                  ),
-                                  maxLines: 1,
-                                  softWrap: false,
+                                  ],
                                 ),
                               )
                             else if (incCents > 0)

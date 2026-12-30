@@ -5,6 +5,7 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 import '../config/app_version.dart';
 import '../models/budget_cycle.dart';
+import '../utils/bill_date_logic.dart';
 import '../utils/installment_calculator.dart';
 import '../utils/jar_milestone_detector.dart';
 
@@ -71,7 +72,13 @@ class Categories extends Table {
   BoolColumn get isRecurring => boolean().withDefault(const Constant(false))();
   IntColumn get dueDayOfMonth => integer().nullable()();
 
-  /// Specific due date when a bill's frequency is 'once'.
+  /// Full calendar date when a recurring or one-time bill starts / is first due.
+  DateTimeColumn get startDate => dateTime().nullable()();
+
+  /// Next scheduled unpaid occurrence of this bill (advances when marked paid).
+  DateTimeColumn get nextDueDate => dateTime().nullable()();
+
+  /// Legacy specific due date when a bill's frequency is 'once'.
   DateTimeColumn get oneTimeDueDate => dateTime().nullable()();
 
   BoolColumn get isWatchlisted =>
@@ -107,6 +114,7 @@ class RecurringPlans extends Table {
 
   TextColumn get note => text().withDefault(const Constant(''))();
   DateTimeColumn get startDate => dateTime()();
+  DateTimeColumn get nextDueDate => dateTime().nullable()();
   DateTimeColumn get lastGeneratedAt => dateTime().nullable()();
   BoolColumn get isActive => boolean().withDefault(const Constant(true))();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
@@ -194,6 +202,18 @@ class TransactionWithCategory {
   final Category category;
 }
 
+/// Joined view model for displaying an active recurring subscription or
+/// installment plan alongside its category metadata.
+class RecurringPlanWithCategory {
+  const RecurringPlanWithCategory({
+    required this.plan,
+    required this.category,
+  });
+
+  final RecurringPlan plan;
+  final Category category;
+}
+
 /// Offline smart-recall suggestion derived from SQLite transaction history.
 class NoteRecallSuggestion {
   const NoteRecallSuggestion({
@@ -247,7 +267,7 @@ class AppDatabase extends _$AppDatabase {
       );
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -296,6 +316,56 @@ class AppDatabase extends _$AppDatabase {
                 highestMilestoneCelebrated: Value(reached),
               ),
             );
+          }
+        }
+      }
+      if (from < 6) {
+        await m.addColumn(categories, categories.startDate);
+        await m.addColumn(categories, categories.nextDueDate);
+        // When upgrading from < 5, `m.createTable(recurringPlans)` above
+        // already creates `recurring_plans` with the v6 `next_due_date` column.
+        if (from >= 5) {
+          await m.addColumn(recurringPlans, recurringPlans.nextDueDate);
+        }
+
+        final now = DateTime.now();
+        final existingCats = await (select(categories)
+              ..where((c) => c.isRecurring.equals(true)))
+            .get();
+        for (final cat in existingCats) {
+          final cycle = BudgetCycle.fromStorageKey(cat.budgetCycle);
+          if (cycle == BudgetCycle.once && cat.oneTimeDueDate != null) {
+            final due = BillDateLogic.dateOnly(cat.oneTimeDueDate!);
+            await (update(categories)..where((c) => c.id.equals(cat.id))).write(
+              CategoriesCompanion(
+                startDate: Value(due),
+                nextDueDate: Value(due),
+              ),
+            );
+          } else if (cat.dueDayOfMonth != null) {
+            final nextDue = BillDateLogic.nextUpcomingDateForDay(
+              dayOfMonth: cat.dueDayOfMonth!,
+              now: now,
+            );
+            await (update(categories)..where((c) => c.id.equals(cat.id))).write(
+              CategoriesCompanion(nextDueDate: Value(nextDue)),
+            );
+          }
+        }
+
+        final existingPlans = await select(recurringPlans).get();
+        for (final plan in existingPlans) {
+          if (plan.planKind == 'subscription') {
+            final cadence = SubscriptionCadence.fromStorageKey(plan.cadence);
+            final nextDue = plan.lastGeneratedAt != null
+                ? InstallmentCalculator.nextOccurrence(
+                    previous: plan.lastGeneratedAt!,
+                    cadence: cadence,
+                    anchorDay: plan.anchorDay,
+                  )
+                : plan.startDate;
+            await (update(recurringPlans)..where((p) => p.id.equals(plan.id)))
+                .write(RecurringPlansCompanion(nextDueDate: Value(nextDue)));
           }
         }
       }
@@ -499,12 +569,30 @@ class AppDatabase extends _$AppDatabase {
     BudgetCycle budgetCycle = BudgetCycle.monthly,
     bool isRecurring = false,
     int? dueDayOfMonth,
+    DateTime? startDate,
+    DateTime? nextDueDate,
     DateTime? oneTimeDueDate,
     bool isWatchlisted = false,
     bool rolloverEnabled = false,
   }) async {
     final countRow = await select(categories).get();
     final isOnceBill = isRecurring && budgetCycle == BudgetCycle.once;
+    final resolvedStart = isRecurring
+        ? (startDate != null
+              ? BillDateLogic.dateOnly(startDate)
+              : (isOnceBill && oneTimeDueDate != null
+                    ? BillDateLogic.dateOnly(oneTimeDueDate)
+                    : null))
+        : null;
+    final resolvedNextDue = isRecurring
+        ? (nextDueDate != null
+              ? BillDateLogic.dateOnly(nextDueDate)
+              : resolvedStart)
+        : null;
+    final resolvedDueDay = isRecurring && !isOnceBill
+        ? (dueDayOfMonth ?? resolvedStart?.day ?? 1).clamp(1, 31)
+        : null;
+
     return into(categories).insert(
       CategoriesCompanion.insert(
         name: name.trim(),
@@ -514,10 +602,14 @@ class AppDatabase extends _$AppDatabase {
         budgetLimitCents: Value(budgetLimitCents < 0 ? 0 : budgetLimitCents),
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
-        dueDayOfMonth: Value(
-          isRecurring && !isOnceBill ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
+        dueDayOfMonth: Value(resolvedDueDay),
+        startDate: Value(resolvedStart),
+        nextDueDate: Value(resolvedNextDue),
+        oneTimeDueDate: Value(
+          isOnceBill
+              ? (resolvedNextDue ?? resolvedStart ?? oneTimeDueDate ?? DateTime.now())
+              : null,
         ),
-        oneTimeDueDate: Value(isOnceBill ? (oneTimeDueDate ?? DateTime.now()) : null),
         isWatchlisted: Value(isWatchlisted),
         rolloverEnabled: Value(rolloverEnabled),
         sortOrder: Value(countRow.length),
@@ -535,11 +627,30 @@ class AppDatabase extends _$AppDatabase {
     required BudgetCycle budgetCycle,
     required bool isRecurring,
     required int? dueDayOfMonth,
+    DateTime? startDate,
+    DateTime? nextDueDate,
+    bool updateScheduleDates = false,
     DateTime? oneTimeDueDate,
     required bool isWatchlisted,
     required bool rolloverEnabled,
   }) async {
     final isOnceBill = isRecurring && budgetCycle == BudgetCycle.once;
+    final resolvedStart = isRecurring
+        ? (startDate != null
+              ? BillDateLogic.dateOnly(startDate)
+              : (isOnceBill && oneTimeDueDate != null
+                    ? BillDateLogic.dateOnly(oneTimeDueDate)
+                    : null))
+        : null;
+    final resolvedNextDue = isRecurring
+        ? (nextDueDate != null
+              ? BillDateLogic.dateOnly(nextDueDate)
+              : resolvedStart)
+        : null;
+    final resolvedDueDay = isRecurring && !isOnceBill
+        ? (dueDayOfMonth ?? resolvedStart?.day ?? 1).clamp(1, 31)
+        : null;
+
     await (update(categories)..where((c) => c.id.equals(id))).write(
       CategoriesCompanion(
         name: Value(name.trim()),
@@ -549,14 +660,73 @@ class AppDatabase extends _$AppDatabase {
         budgetLimitCents: Value(budgetLimitCents < 0 ? 0 : budgetLimitCents),
         budgetCycle: Value(budgetCycle.storageKey),
         isRecurring: Value(isRecurring),
-        dueDayOfMonth: Value(
-          isRecurring && !isOnceBill ? (dueDayOfMonth ?? 1).clamp(1, 31) : null,
+        dueDayOfMonth: Value(resolvedDueDay),
+        startDate: updateScheduleDates || !isRecurring || startDate != null
+            ? Value(resolvedStart)
+            : const Value.absent(),
+        nextDueDate: updateScheduleDates || !isRecurring || nextDueDate != null || startDate != null
+            ? Value(resolvedNextDue)
+            : const Value.absent(),
+        oneTimeDueDate: Value(
+          isOnceBill
+              ? (resolvedNextDue ?? resolvedStart ?? oneTimeDueDate ?? DateTime.now())
+              : null,
         ),
-        oneTimeDueDate: Value(isOnceBill ? (oneTimeDueDate ?? DateTime.now()) : null),
         isWatchlisted: Value(isWatchlisted),
         rolloverEnabled: Value(rolloverEnabled),
       ),
     );
+  }
+
+  /// Marks an upcoming/scheduled bill as paid: atomically inserts the real
+  /// expense transaction and advances [Categories.nextDueDate] to the next
+  /// cycle (or clears it for one-time bills).
+  Future<bool> markBillAsPaid({
+    required int categoryId,
+    DateTime? paidAt,
+    int? overrideAmountCents,
+  }) {
+    return transaction(() async {
+      final cat = await (select(categories)
+            ..where((c) => c.id.equals(categoryId)))
+          .getSingleOrNull();
+      if (cat == null) return false;
+
+      final amount = overrideAmountCents ?? cat.budgetLimitCents;
+      if (amount <= 0) return false;
+
+      final now = paidAt ?? DateTime.now();
+      await into(transactions).insert(
+        TransactionsCompanion.insert(
+          categoryId: cat.id,
+          amountCents: amount,
+          entryType: const Value('expense'),
+          note: Value(cat.name),
+          occurredAt: now,
+        ),
+      );
+
+      final cycle = BudgetCycle.fromStorageKey(cat.budgetCycle);
+      final anchorDay =
+          cat.dueDayOfMonth ?? cat.startDate?.day ?? cat.nextDueDate?.day ?? now.day;
+      final baseDue =
+          cat.nextDueDate ?? cat.startDate ?? cat.oneTimeDueDate ?? BillDateLogic.dateOnly(now);
+      final advanced = BillDateLogic.advanceDueDate(
+        currentDueDate: baseDue,
+        cycle: cycle,
+        anchorDay: anchorDay,
+      );
+
+      await (update(categories)..where((c) => c.id.equals(cat.id))).write(
+        CategoriesCompanion(
+          nextDueDate: Value(advanced),
+          oneTimeDueDate: cycle == BudgetCycle.once
+              ? const Value(null)
+              : const Value.absent(),
+        ),
+      );
+      return true;
+    });
   }
 
   /// Non-destructive archive so historical transactions remain intact.
@@ -753,40 +923,124 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
-  /// Creates an open-ended subscription plan and logs its initial expense.
+  Stream<List<RecurringPlanWithCategory>> watchActivePlansWithCategory() {
+    final query = select(recurringPlans).join([
+      innerJoin(categories, categories.id.equalsExp(recurringPlans.categoryId)),
+    ])
+      ..where(recurringPlans.isActive.equals(true))
+      ..orderBy([
+        OrderingTerm.asc(recurringPlans.nextDueDate),
+        OrderingTerm.desc(recurringPlans.createdAt),
+      ]);
+
+    return query.watch().map(
+      (rows) => rows
+          .map(
+            (row) => RecurringPlanWithCategory(
+              plan: row.readTable(recurringPlans),
+              category: row.readTable(categories),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  /// Creates an open-ended subscription plan.
+  ///
+  /// If [startDate] is in the future (after [now]), the plan stays scheduled
+  /// in Upcoming with [RecurringPlans.nextDueDate] = [startDate] and NO
+  /// premature transaction is inserted into Expenses or the Calendar.
   Future<int> addSubscriptionExpense({
     required int categoryId,
     required int amountCents,
     required DateTime startDate,
     required SubscriptionCadence cadence,
     String note = '',
+    DateTime? now,
   }) {
     assert(amountCents > 0, 'Subscription amount must be positive.');
+    final today = BillDateLogic.dateOnly(now ?? DateTime.now());
+    final isFutureStart = BillDateLogic.dateOnly(startDate).isAfter(today);
+    final anchorDay = startDate.day.clamp(1, 31);
+
     return transaction(() async {
+      final nextDue = isFutureStart
+          ? startDate
+          : InstallmentCalculator.nextOccurrence(
+              previous: startDate,
+              cadence: cadence,
+              anchorDay: anchorDay,
+            );
       final planId = await into(recurringPlans).insert(
         RecurringPlansCompanion.insert(
           planKind: 'subscription',
           categoryId: categoryId,
           amountCents: amountCents,
           cadence: Value(cadence.storageKey),
-          anchorDay: Value(startDate.day.clamp(1, 31)),
+          anchorDay: Value(anchorDay),
           note: Value(note.trim()),
           startDate: startDate,
-          lastGeneratedAt: Value(startDate),
+          nextDueDate: Value(nextDue),
+          lastGeneratedAt: Value(isFutureStart ? null : startDate),
         ),
       );
+      if (!isFutureStart) {
+        await into(transactions).insert(
+          TransactionsCompanion.insert(
+            categoryId: categoryId,
+            amountCents: amountCents,
+            entryType: const Value('expense'),
+            recurrenceKind: const Value('subscription'),
+            planId: Value(planId),
+            note: Value(note.trim()),
+            occurredAt: startDate,
+          ),
+        );
+      }
+      return planId;
+    });
+  }
+
+  /// Marks an upcoming subscription plan as paid now, logging the real expense
+  /// transaction and advancing [RecurringPlans.nextDueDate].
+  Future<bool> markSubscriptionPlanPaid({
+    required int planId,
+    DateTime? paidAt,
+  }) {
+    return transaction(() async {
+      final plan = await (select(recurringPlans)
+            ..where((p) => p.id.equals(planId)))
+          .getSingleOrNull();
+      if (plan == null || !plan.isActive) return false;
+
+      final now = paidAt ?? DateTime.now();
+      final cadence = SubscriptionCadence.fromStorageKey(plan.cadence);
+      final currentDue = plan.nextDueDate ?? plan.startDate;
+      final nextDue = InstallmentCalculator.nextOccurrence(
+        previous: currentDue,
+        cadence: cadence,
+        anchorDay: plan.anchorDay,
+      );
+
       await into(transactions).insert(
         TransactionsCompanion.insert(
-          categoryId: categoryId,
-          amountCents: amountCents,
+          categoryId: plan.categoryId,
+          amountCents: plan.amountCents,
           entryType: const Value('expense'),
           recurrenceKind: const Value('subscription'),
-          planId: Value(planId),
-          note: Value(note.trim()),
-          occurredAt: startDate,
+          planId: Value(plan.id),
+          note: Value(plan.note),
+          occurredAt: now,
         ),
       );
-      return planId;
+
+      await (update(recurringPlans)..where((p) => p.id.equals(plan.id))).write(
+        RecurringPlansCompanion(
+          lastGeneratedAt: Value(currentDue),
+          nextDueDate: Value(nextDue),
+        ),
+      );
+      return true;
     });
   }
 
@@ -861,13 +1115,20 @@ class AppDatabase extends _$AppDatabase {
     await transaction(() async {
       for (final plan in activeSubs) {
         final cadence = SubscriptionCadence.fromStorageKey(plan.cadence);
-        var cursor = plan.lastGeneratedAt ?? plan.startDate;
-        var nextDate = InstallmentCalculator.nextOccurrence(
-          previous: cursor,
-          cadence: cadence,
-          anchorDay: plan.anchorDay,
-        );
+        DateTime nextDate;
+        if (plan.nextDueDate != null) {
+          nextDate = plan.nextDueDate!;
+        } else if (plan.lastGeneratedAt != null) {
+          nextDate = InstallmentCalculator.nextOccurrence(
+            previous: plan.lastGeneratedAt!,
+            cadence: cadence,
+            anchorDay: plan.anchorDay,
+          );
+        } else {
+          nextDate = plan.startDate;
+        }
 
+        DateTime? lastGenerated = plan.lastGeneratedAt;
         // Guard against runaway catch-up if device clock jumps far ahead.
         var safetyIterations = 0;
         while (!nextDate.isAfter(todayEnd) && safetyIterations < 36) {
@@ -882,11 +1143,11 @@ class AppDatabase extends _$AppDatabase {
               occurredAt: nextDate,
             ),
           );
-          cursor = nextDate;
+          lastGenerated = nextDate;
           generatedCount++;
           safetyIterations++;
           nextDate = InstallmentCalculator.nextOccurrence(
-            previous: cursor,
+            previous: nextDate,
             cadence: cadence,
             anchorDay: plan.anchorDay,
           );
@@ -894,7 +1155,12 @@ class AppDatabase extends _$AppDatabase {
 
         if (safetyIterations > 0) {
           await (update(recurringPlans)..where((p) => p.id.equals(plan.id)))
-              .write(RecurringPlansCompanion(lastGeneratedAt: Value(cursor)));
+              .write(
+            RecurringPlansCompanion(
+              lastGeneratedAt: Value(lastGenerated),
+              nextDueDate: Value(nextDate),
+            ),
+          );
         }
       }
     });
@@ -1108,6 +1374,8 @@ class AppDatabase extends _$AppDatabase {
               'budgetCycle': c.budgetCycle,
               'isRecurring': c.isRecurring,
               'dueDayOfMonth': c.dueDayOfMonth,
+              'startDate': c.startDate?.toIso8601String(),
+              'nextDueDate': c.nextDueDate?.toIso8601String(),
               'oneTimeDueDate': c.oneTimeDueDate?.toIso8601String(),
               'isWatchlisted': c.isWatchlisted,
               'rolloverEnabled': c.rolloverEnabled,
@@ -1129,6 +1397,7 @@ class AppDatabase extends _$AppDatabase {
               'anchorDay': p.anchorDay,
               'note': p.note,
               'startDate': p.startDate.toIso8601String(),
+              'nextDueDate': p.nextDueDate?.toIso8601String(),
               'lastGeneratedAt': p.lastGeneratedAt?.toIso8601String(),
               'isActive': p.isActive,
             },
@@ -1242,6 +1511,8 @@ class AppDatabase extends _$AppDatabase {
         for (final item in rawCats) {
           if (item is! Map<String, dynamic>) continue;
           final oneTimeStr = item['oneTimeDueDate'];
+          final startStr = item['startDate'];
+          final nextDueStr = item['nextDueDate'];
           final rawHex = item['colorHex'];
           final sanitizedHex = rawHex is String &&
                   RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(rawHex.trim())
@@ -1259,6 +1530,12 @@ class AppDatabase extends _$AppDatabase {
               ),
               isRecurring: Value((item['isRecurring'] as bool?) ?? false),
               dueDayOfMonth: Value(item['dueDayOfMonth'] as int?),
+              startDate: Value(
+                startStr is String ? DateTime.tryParse(startStr) : null,
+              ),
+              nextDueDate: Value(
+                nextDueStr is String ? DateTime.tryParse(nextDueStr) : null,
+              ),
               oneTimeDueDate: Value(
                 oneTimeStr is String ? DateTime.tryParse(oneTimeStr) : null,
               ),
@@ -1294,6 +1571,7 @@ class AppDatabase extends _$AppDatabase {
               ? DateTime.tryParse(startStr) ?? DateTime.now()
               : DateTime.now();
           final lastGenStr = item['lastGeneratedAt'];
+          final nextDueStr = item['nextDueDate'];
           final newPlanId = await into(recurringPlans).insert(
             RecurringPlansCompanion.insert(
               planKind: (item['planKind'] as String?) ?? 'subscription',
@@ -1305,6 +1583,9 @@ class AppDatabase extends _$AppDatabase {
               anchorDay: Value(((item['anchorDay'] as int?) ?? start.day).clamp(1, 31)),
               note: Value((item['note'] as String?) ?? ''),
               startDate: start,
+              nextDueDate: Value(
+                nextDueStr is String ? DateTime.tryParse(nextDueStr) : null,
+              ),
               lastGeneratedAt: Value(
                 lastGenStr is String ? DateTime.tryParse(lastGenStr) : null,
               ),

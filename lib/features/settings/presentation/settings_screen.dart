@@ -99,6 +99,98 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: KeeprSpacing.xl),
 
+          // Display & Privacy (placed right near the top for quick theme switching)
+          const KeeprSectionHeader(title: 'Display & theme'),
+          const SizedBox(height: KeeprSpacing.xs),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: seedColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                    ),
+                  ),
+                  title: const Text('Theme color'),
+                  subtitle: Text(
+                    isDefaultGreen
+                        ? 'Keepr Green (Default)'
+                        : 'Custom color (#${(seedColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()})',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _showThemeColorSheet(context, ref, seedColor),
+                ),
+                Divider(height: 1, color: colors.borderSubtle),
+                Padding(
+                  padding: const EdgeInsets.all(KeeprSpacing.md),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Appearance',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: KeeprSpacing.xs),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<ThemeMode>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              label: Text('System'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              label: Text('Light'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              label: Text('Dark'),
+                            ),
+                          ],
+                          selected: {themeMode},
+                          onSelectionChanged: (s) async {
+                            final picked = s.first;
+                            ref
+                                .read(themeModeOverrideProvider.notifier)
+                                .setThemeMode(picked);
+                            await ref.read(databaseProvider).updateProfile(
+                                  themeModeName: switch (picked) {
+                                    ThemeMode.light => 'light',
+                                    ThemeMode.dark => 'dark',
+                                    ThemeMode.system => 'system',
+                                  },
+                                );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: colors.borderSubtle),
+                SwitchListTile.adaptive(
+                  secondary: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('Hide balances'),
+                  subtitle: const Text('Mask amounts in public spaces'),
+                  value: hideBalances,
+                  onChanged: (value) => ref
+                      .read(databaseProvider)
+                      .updateProfile(hideBalances: value),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: KeeprSpacing.xl),
+
           // Preferences
           const KeeprSectionHeader(title: 'Preferences'),
           const SizedBox(height: KeeprSpacing.xs),
@@ -211,98 +303,6 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: KeeprSpacing.xl),
 
-          // Display & Privacy
-          const KeeprSectionHeader(title: 'Display & privacy'),
-          const SizedBox(height: KeeprSpacing.xs),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile.adaptive(
-                  secondary: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('Hide balances'),
-                  subtitle: const Text('Mask amounts in public spaces'),
-                  value: hideBalances,
-                  onChanged: (value) => ref
-                      .read(databaseProvider)
-                      .updateProfile(hideBalances: value),
-                ),
-                Divider(height: 1, color: colors.borderSubtle),
-                Padding(
-                  padding: const EdgeInsets.all(KeeprSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Appearance',
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: KeeprSpacing.xs),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<ThemeMode>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: ThemeMode.system,
-                              label: Text('System'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.light,
-                              label: Text('Light'),
-                            ),
-                            ButtonSegment(
-                              value: ThemeMode.dark,
-                              label: Text('Dark'),
-                            ),
-                          ],
-                          selected: {themeMode},
-                          onSelectionChanged: (s) async {
-                            final picked = s.first;
-                            ref
-                                .read(themeModeOverrideProvider.notifier)
-                                .setThemeMode(picked);
-                            await ref.read(databaseProvider).updateProfile(
-                                  themeModeName: switch (picked) {
-                                    ThemeMode.light => 'light',
-                                    ThemeMode.dark => 'dark',
-                                    ThemeMode.system => 'system',
-                                  },
-                                );
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Divider(height: 1, color: colors.borderSubtle),
-                ListTile(
-                  leading: Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: seedColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                    ),
-                  ),
-                  title: const Text('Theme color'),
-                  subtitle: Text(
-                    isDefaultGreen
-                        ? 'Keepr Green (Default)'
-                        : 'Custom color (#${(seedColor.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()})',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => _showThemeColorSheet(context, ref, seedColor),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: KeeprSpacing.xl),
-
           // Offline backup & reset
           const KeeprSectionHeader(
             title: 'Backup & restore',
@@ -401,34 +401,19 @@ class SettingsScreen extends ConsumerWidget {
     WidgetRef ref, {
     required String currentName,
   }) async {
-    final controller = TextEditingController(text: currentName);
-    final saved = await showDialog<bool>(
+    final result = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Display name'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'Your first name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (_) => _TextPromptDialog(
+        title: 'Display name',
+        initialValue: currentName,
+        hintText: 'Your first name',
+        confirmLabel: 'Save',
+        textCapitalization: TextCapitalization.words,
       ),
     );
-
-    if (saved == true) {
-      await ref.read(databaseProvider).updateProfile(name: controller.text);
+    if (result != null) {
+      await ref.read(databaseProvider).updateProfile(name: result);
     }
-    controller.dispose();
   }
 
   Future<void> _exportBackup(BuildContext context, WidgetRef ref) async {
@@ -443,34 +428,20 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _importBackup(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final pasted = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore from a backup'),
-        content: TextField(
-          controller: controller,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText: 'Paste your saved keepr backup here',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Restore'),
-          ),
-        ],
+      builder: (_) => const _TextPromptDialog(
+        title: 'Restore from a backup',
+        initialValue: '',
+        hintText: 'Paste your saved keepr backup here',
+        confirmLabel: 'Restore',
+        maxLines: 6,
       ),
     );
 
-    if (confirmed == true && controller.text.trim().isNotEmpty) {
+    if (pasted != null && pasted.trim().isNotEmpty) {
       try {
-        await ref.read(databaseProvider).importBackupJson(controller.text);
+        await ref.read(databaseProvider).importBackupJson(pasted);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Local backup restored.')),
@@ -484,7 +455,6 @@ class SettingsScreen extends ConsumerWidget {
         }
       }
     }
-    controller.dispose();
   }
 
   Future<void> _showThemeColorSheet(
@@ -529,6 +499,67 @@ class SettingsScreen extends ConsumerWidget {
       await JarPhotoStorage.clearAll();
       ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
     }
+  }
+}
+
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.initialValue,
+    required this.hintText,
+    required this.confirmLabel,
+    this.maxLines = 1,
+    this.textCapitalization = TextCapitalization.none,
+  });
+
+  final String title;
+  final String initialValue;
+  final String hintText;
+  final String confirmLabel;
+  final int maxLines;
+  final TextCapitalization textCapitalization;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLines: widget.maxLines,
+        textCapitalization: widget.textCapitalization,
+        decoration: InputDecoration(hintText: widget.hintText),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
   }
 }
 
@@ -744,7 +775,7 @@ class _ThemeColorPickerSheetState
                 await _applyColor(selected);
                 if (context.mounted) Navigator.of(context).pop();
               },
-              child: const Text('Apply theme color'),
+              child: const Text('Done'),
             ),
           ],
         ),
