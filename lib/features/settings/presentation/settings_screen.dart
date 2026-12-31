@@ -372,6 +372,8 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 child: Column(
                   children: [
+                    const KeeprLogo(size: 34),
+                    const SizedBox(height: KeeprSpacing.xs),
                     Text(
                       '${AppVersion.appName} ${AppVersion.displayLabel}',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(

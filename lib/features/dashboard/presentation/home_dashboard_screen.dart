@@ -53,22 +53,30 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(
-              greeting,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            snapshotAsync.maybeWhen(
-              data: (s) => Text(
-                s.period.label,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: context.keeprColors.textMuted,
-                ),
+            const KeeprLogo(size: 34),
+            const SizedBox(width: KeeprSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    greeting,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  snapshotAsync.maybeWhen(
+                    data: (s) => Text(
+                      s.period.label,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: context.keeprColors.textMuted,
+                      ),
+                    ),
+                    orElse: () => const SizedBox.shrink(),
+                  ),
+                ],
               ),
-              orElse: () => const SizedBox.shrink(),
             ),
           ],
         ),

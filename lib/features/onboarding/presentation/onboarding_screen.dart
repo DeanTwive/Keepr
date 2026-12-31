@@ -82,14 +82,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'keepr',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -1.0,
-                          color: theme.colorScheme.primary,
+                      Flexible(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const KeeprLogo(size: 36),
+                            const SizedBox(width: KeeprSpacing.xs),
+                            Flexible(
+                              child: Text(
+                                'keepr',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.headlineMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -1.0,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(width: KeeprSpacing.xs),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: KeeprSpacing.sm,

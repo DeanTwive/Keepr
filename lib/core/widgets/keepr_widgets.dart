@@ -5,6 +5,54 @@ import '../models/currency_info.dart';
 import '../theme/keepr_theme.dart';
 import '../utils/cycle_calculator.dart';
 
+/// Official minimalist keepr brand mark loaded from bundled local assets.
+class KeeprLogo extends StatelessWidget {
+  const KeeprLogo({
+    super.key,
+    this.size = 36,
+    this.borderRadius,
+  });
+
+  static const String assetPath = 'assets/images/keepr_logo.png';
+
+  final double size;
+  final double? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = borderRadius ?? (size * 0.26);
+    final cachePx = (size * 3).round().clamp(64, 512);
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Image.asset(
+        assetPath,
+        width: size,
+        height: size,
+        cacheWidth: cachePx,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: 'keepr logo',
+        errorBuilder: (context, _, _) => Container(
+          width: size,
+          height: size,
+          color: KeeprTheme.defaultSeedColor,
+          alignment: Alignment.center,
+          child: Text(
+            'k',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: size * 0.58,
+              fontWeight: FontWeight.w800,
+              height: 1.0,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Consistent section header with optional trailing action button.
 class KeeprSectionHeader extends StatelessWidget {
   const KeeprSectionHeader({
