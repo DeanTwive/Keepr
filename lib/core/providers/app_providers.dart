@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/app_database.dart';
 import '../models/budget_cycle.dart';
 import '../models/currency_info.dart';
+import '../models/income_schedule.dart';
 import '../theme/keepr_theme.dart';
 import '../utils/cycle_calculator.dart';
 
@@ -152,12 +153,30 @@ final activeCycleProvider = Provider<BudgetCycle>((ref) {
 });
 
 /// Current calendar period for the active Home cycle.
+///
+/// When the user is viewing their default rhythm (no manual cycle override) and
+/// configured custom replenishment dates (e.g. 2x/month on 15 & 30 or student
+/// allowance on Mon, Tue & Fri), honors that exact [IncomeSchedule] window.
 final activeCyclePeriodProvider = Provider<CyclePeriod>((ref) {
+  final override = ref.watch(selectedCycleOverrideProvider);
   final cycle = ref.watch(activeCycleProvider);
   final profile = ref.watch(profileStreamProvider).value;
+  final now = DateTime.now();
+
+  if (override == null && profile != null) {
+    final schedule = IncomeSchedule.fromStorage(
+      typeKey: profile.incomeScheduleType,
+      daysCsv: profile.incomeScheduleDays,
+      fallbackDay: profile.paydayDayOfMonth,
+    );
+    if (schedule.linkedBudgetCycle == cycle) {
+      return schedule.currentBudgetPeriod(now);
+    }
+  }
+
   return CycleCalculator.currentPeriod(
     cycle: cycle,
-    now: DateTime.now(),
+    now: now,
     weekStartDay: profile?.weekStartDay ?? DateTime.monday,
     paydayDayOfMonth: profile?.paydayDayOfMonth ?? 1,
   );

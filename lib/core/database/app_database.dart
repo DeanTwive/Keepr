@@ -1,13 +1,14 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
-import 'package:drift_flutter/drift_flutter.dart';
 
 import '../config/app_version.dart';
 import '../models/budget_cycle.dart';
 import '../utils/bill_date_logic.dart';
 import '../utils/installment_calculator.dart';
 import '../utils/jar_milestone_detector.dart';
+import 'db_executor_native.dart'
+    if (dart.library.js_interop) 'db_executor_web.dart';
 
 part 'app_database.g.dart';
 
@@ -255,16 +256,7 @@ class JarDepositResult {
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
-    : super(
-        executor ??
-            driftDatabase(
-              name: 'keepr_local_db',
-              web: DriftWebOptions(
-                sqlite3Wasm: Uri.parse('sqlite3.wasm'),
-                driftWorker: Uri.parse('drift_worker.js'),
-              ),
-            ),
-      );
+    : super(executor ?? createDefaultExecutor());
 
   @override
   int get schemaVersion => 6;
@@ -486,8 +478,13 @@ class AppDatabase extends _$AppDatabase {
     required String currencyCode,
     required BudgetCycle defaultCycle,
     int cycleBudgetCents = 0,
+    String? incomeScheduleType,
+    String? incomeScheduleDays,
+    int? paydayDayOfMonth,
+    int? weekStartDay,
   }) async {
     await seedDefaultCategoriesIfEmpty();
+    final existing = await getProfile();
     final now = DateTime.now();
     await into(userProfiles).insertOnConflictUpdate(
       UserProfilesCompanion(
@@ -496,7 +493,68 @@ class AppDatabase extends _$AppDatabase {
         currencyCode: Value(currencyCode),
         defaultCycle: Value(defaultCycle.storageKey),
         cycleBudgetCents: Value(cycleBudgetCents < 0 ? 0 : cycleBudgetCents),
+        weekStartDay: Value(
+          (weekStartDay ?? existing?.weekStartDay ?? 1).clamp(1, 7),
+        ),
+        paydayDayOfMonth: Value(
+          (paydayDayOfMonth ?? existing?.paydayDayOfMonth ?? 1).clamp(1, 31),
+        ),
+        incomeScheduleType: Value(
+          incomeScheduleType ?? existing?.incomeScheduleType ?? 'monthly',
+        ),
+        incomeScheduleDays: Value(
+          incomeScheduleDays ?? existing?.incomeScheduleDays ?? '1',
+        ),
+        hideBalances: Value(existing?.hideBalances ?? false),
+        themeColorValue: Value(
+          existing?.themeColorValue ?? 0xFF2D6A4F,
+        ),
+        themeModeName: Value(existing?.themeModeName ?? 'system'),
         onboardingCompleted: const Value(true),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// Ensures default categories and a draft local profile exist before entering
+  /// the live Home spotlight tour (keeps `onboardingCompleted = false` until
+  /// the user finishes or skips setup).
+  Future<void> prepareOnboardingProfile() async {
+    await seedDefaultCategoriesIfEmpty();
+    final existing = await getProfile();
+    if (existing != null) return;
+    final now = DateTime.now();
+    await into(userProfiles).insertOnConflictUpdate(
+      UserProfilesCompanion(
+        id: const Value(1),
+        onboardingCompleted: const Value(false),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// Marks onboarding incomplete so the user can replay the 4-stage onboarding
+  /// flow from Settings without losing any existing transactions or jars.
+  Future<void> resetOnboardingForReplay() async {
+    final existing = await getProfile();
+    final now = DateTime.now();
+    await into(userProfiles).insertOnConflictUpdate(
+      UserProfilesCompanion(
+        id: const Value(1),
+        name: Value(existing?.name ?? ''),
+        currencyCode: Value(existing?.currencyCode ?? 'PHP'),
+        defaultCycle: Value(existing?.defaultCycle ?? 'monthly'),
+        cycleBudgetCents: Value(existing?.cycleBudgetCents ?? 0),
+        weekStartDay: Value(existing?.weekStartDay ?? 1),
+        paydayDayOfMonth: Value(existing?.paydayDayOfMonth ?? 1),
+        incomeScheduleType: Value(existing?.incomeScheduleType ?? 'monthly'),
+        incomeScheduleDays: Value(existing?.incomeScheduleDays ?? '1'),
+        hideBalances: Value(existing?.hideBalances ?? false),
+        themeColorValue: Value(
+          existing?.themeColorValue ?? 0xFF2D6A4F,
+        ),
+        themeModeName: Value(existing?.themeModeName ?? 'system'),
+        onboardingCompleted: const Value(false),
         updatedAt: Value(now),
       ),
     );

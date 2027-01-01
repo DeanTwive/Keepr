@@ -28,9 +28,11 @@ class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({
     super.key,
     required this.onOpenBudgetsTab,
+    this.safeToSpendCardKey,
   });
 
   final VoidCallback onOpenBudgetsTab;
+  final GlobalKey? safeToSpendCardKey;
 
   @override
   ConsumerState<HomeDashboardScreen> createState() =>
@@ -183,6 +185,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
               // Hero "Keep Room" Safe-to-Spend Card
               _KeepRoomHeroCard(
+                key: widget.safeToSpendCardKey,
                 summary: snapshot.summary,
                 cycle: activeCycle,
                 currency: currency,
@@ -333,6 +336,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
 class _KeepRoomHeroCard extends StatelessWidget {
   const _KeepRoomHeroCard({
+    super.key,
     required this.summary,
     required this.cycle,
     required this.currency,

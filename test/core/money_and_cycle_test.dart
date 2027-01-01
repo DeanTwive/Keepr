@@ -329,5 +329,63 @@ void main() {
       expect(daily.describe(), 'Every day');
       expect(daily.nextDate(DateTime(2026, 12, 28)), DateTime(2026, 12, 28));
     });
+
+    test(
+      'computes exact budget periods for multi-weekday student allowances and 2x/month paydays',
+      () {
+        // Student getting allowance on Mon (1), Tue (2), and Fri (5).
+        final student = IncomeSchedule.fromStorage(
+          typeKey: 'weekly',
+          daysCsv: '1,2,5',
+        );
+        expect(student.describe(), 'Every Mon, Tue & Fri');
+        expect(student.hasCustomDates, isTrue);
+
+        // Saturday Jan 2, 2027 sits in [Fri Jan 1, Mon Jan 4) -> 3 days.
+        final weekendWindow = student.currentBudgetPeriod(DateTime(2027, 1, 2));
+        expect(weekendWindow.start, DateTime(2027, 1, 1));
+        expect(weekendWindow.endExclusive, DateTime(2027, 1, 4));
+        expect(weekendWindow.totalDays, 3);
+
+        // Monday Jan 4, 2027 sits in [Mon Jan 4, Tue Jan 5) -> 1 day.
+        final monWindow = student.currentBudgetPeriod(DateTime(2027, 1, 4));
+        expect(monWindow.start, DateTime(2027, 1, 4));
+        expect(monWindow.endExclusive, DateTime(2027, 1, 5));
+        expect(monWindow.totalDays, 1);
+
+        // Tuesday Jan 5, 2027 sits in [Tue Jan 5, Fri Jan 8) -> 3 days.
+        final tueWindow = student.currentBudgetPeriod(DateTime(2027, 1, 5));
+        expect(tueWindow.start, DateTime(2027, 1, 5));
+        expect(tueWindow.endExclusive, DateTime(2027, 1, 8));
+        expect(tueWindow.totalDays, 3);
+
+        // Twice a month (15 & 30): Jan 2, 2027 sits in [Dec 30, 2026, Jan 15, 2027) -> 16 days.
+        final semi = IncomeSchedule.fromStorage(
+          typeKey: 'semi_monthly',
+          daysCsv: '15,30',
+        );
+        final janStartWindow = semi.currentBudgetPeriod(DateTime(2027, 1, 2));
+        expect(janStartWindow.start, DateTime(2026, 12, 30));
+        expect(janStartWindow.endExclusive, DateTime(2027, 1, 15));
+        expect(janStartWindow.totalDays, 16);
+
+        // Feb 28, 2027 (non-leap year, day 30 clamped to Feb 28) -> [Feb 28, Mar 15) = 15 days.
+        final febEndWindow = semi.currentBudgetPeriod(DateTime(2027, 2, 28));
+        expect(febEndWindow.start, DateTime(2027, 2, 28));
+        expect(febEndWindow.endExclusive, DateTime(2027, 3, 15));
+        expect(febEndWindow.totalDays, 15);
+
+        // 3 custom dates in a month (5, 15 & 25).
+        final threeDates = IncomeSchedule.fromStorage(
+          typeKey: 'semi_monthly',
+          daysCsv: '5,15,25',
+        );
+        expect(threeDates.describe(), 'Every 5th, 15th & 25th');
+        final midJan = threeDates.currentBudgetPeriod(DateTime(2027, 1, 16));
+        expect(midJan.start, DateTime(2027, 1, 15));
+        expect(midJan.endExclusive, DateTime(2027, 1, 25));
+        expect(midJan.totalDays, 10);
+      },
+    );
   });
 }

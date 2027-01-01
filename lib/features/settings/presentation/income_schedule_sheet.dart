@@ -69,15 +69,12 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
         _days = [day];
         return;
       }
-      // Semi-monthly: keep up to 2 distinct sorted days.
+      // Custom dates: allow picking any 1 or more distinct sorted days.
       if (_days.contains(day)) {
         if (_days.length > 1) {
           _days.remove(day);
         }
       } else {
-        if (_days.length >= 2) {
-          _days.removeAt(0);
-        }
         _days.add(day);
         _days.sort();
       }
@@ -181,8 +178,20 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
                       _applyPreset(IncomeScheduleType.monthly, [1]),
                 ),
                 ChoiceChip(
+                  label: const Text('Mon, Tue & Fri'),
+                  selected:
+                      _type == IncomeScheduleType.weekly &&
+                      _days.length == 3 &&
+                      _days[0] == 1 &&
+                      _days[1] == 2 &&
+                      _days[2] == 5,
+                  onSelected: (_) =>
+                      _applyPreset(IncomeScheduleType.weekly, [1, 2, 5]),
+                ),
+                ChoiceChip(
                   label: const Text('Every week'),
-                  selected: _type == IncomeScheduleType.weekly,
+                  selected:
+                      _type == IncomeScheduleType.weekly && _days.length == 1,
                   onSelected: (_) => _applyPreset(
                     IncomeScheduleType.weekly,
                     [_type == IncomeScheduleType.weekly && _days.isNotEmpty
@@ -220,12 +229,12 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
                   label: Text('Weekly'),
                 ),
                 ButtonSegment(
-                  value: IncomeScheduleType.semiMonthly,
-                  label: Text('2x/mo'),
-                ),
-                ButtonSegment(
                   value: IncomeScheduleType.monthly,
                   label: Text('Monthly'),
+                ),
+                ButtonSegment(
+                  value: IncomeScheduleType.semiMonthly,
+                  label: Text('Custom'),
                 ),
               ],
               selected: {_type},
@@ -246,7 +255,7 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
             if (_type == IncomeScheduleType.weekly) ...[
               const SizedBox(height: KeeprSpacing.md),
               Text(
-                'Payday weekday',
+                'Pick 1 or more weekdays (e.g. Mon, Tue & Fri)',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -257,10 +266,22 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
                 runSpacing: KeeprSpacing.xs,
                 children: [
                   for (final (dayNum, label) in _weekdays)
-                    ChoiceChip(
+                    FilterChip(
                       label: Text(label),
-                      selected: _days.isNotEmpty && _days.first == dayNum,
-                      onSelected: (_) => setState(() => _days = [dayNum]),
+                      selected: _days.contains(dayNum),
+                      showCheckmark: false,
+                      onSelected: (_) {
+                        setState(() {
+                          if (_days.contains(dayNum)) {
+                            if (_days.length > 1) {
+                              _days.remove(dayNum);
+                            }
+                          } else {
+                            _days.add(dayNum);
+                            _days.sort();
+                          }
+                        });
+                      },
                     ),
                 ],
               ),
@@ -269,7 +290,7 @@ class _IncomeScheduleSheetState extends ConsumerState<_IncomeScheduleSheet> {
               const SizedBox(height: KeeprSpacing.md),
               Text(
                 _type == IncomeScheduleType.semiMonthly
-                    ? 'Pick 2 paydays of the month'
+                    ? 'Tap any custom date(s) of the month'
                     : 'Pick your payday of the month',
                 style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w600,

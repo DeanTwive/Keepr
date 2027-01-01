@@ -1,63 +1,124 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/models/budget_cycle.dart';
-import '../../../core/models/currency_info.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/keepr_theme.dart';
+import '../../../core/widgets/keepr_splash_screen.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import '../providers/onboarding_flow_provider.dart';
 
-/// Calm, <10-second offline onboarding screen (zero sign-in required).
+class _ValueSlide {
+  const _ValueSlide({
+    required this.icon,
+    required this.badge,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String badge;
+  final String title;
+  final String description;
+}
+
+/// Stage 1 of progressive onboarding:
+/// Brief branded splash (`keepr.` / `by twive.`) transitioning into a skippable
+/// 4-slide value carousel using existing keepr theme tokens and components.
 class OnboardingScreen extends ConsumerStatefulWidget {
-  const OnboardingScreen({super.key});
+  const OnboardingScreen({super.key, this.skipSplashIntro = false});
+
+  final bool skipSplashIntro;
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
-  final _nameController = TextEditingController();
-  final _budgetController = TextEditingController();
+  static const List<_ValueSlide> _slides = [
+    _ValueSlide(
+      icon: Icons.account_balance_wallet_outlined,
+      badge: 'Keep Room',
+      title: 'Know your real daily safe-to-spend.',
+      description:
+          'See what is truly free to spend today, this week, or this month—with zero guesswork.',
+    ),
+    _ValueSlide(
+      icon: Icons.bolt_rounded,
+      badge: 'Fast Entry',
+      title: 'Log expenses in one tap.',
+      description:
+          'Tap + or speak naturally to log expenses, income, and savings in seconds.',
+    ),
+    _ValueSlide(
+      icon: Icons.savings_outlined,
+      badge: 'Bills & Jars',
+      title: 'Keep recurring bills & savings jars organized.',
+      description:
+          'Reserve upcoming bills before they hit and watch your named Keep Jars grow.',
+    ),
+    _ValueSlide(
+      icon: Icons.offline_pin_rounded,
+      badge: '100% On-Device',
+      title: '100% offline-first & private.',
+      description:
+          'No accounts, no cloud syncs, no bank links. Your data stays privately on this device.',
+    ),
+  ];
 
-  CurrencyInfo _currency = CurrencyCatalog.byCode('PHP');
-  BudgetCycle _selectedCycle = BudgetCycle.monthly;
-  bool _isSaving = false;
+  final PageController _pageController = PageController();
+  Timer? _splashTimer;
+  late bool _showingSplash;
+  int _currentPage = 0;
+  bool _isAdvancing = false;
 
-  static const _featuredCodes = ['PHP', 'USD', 'EUR', 'GBP', 'JPY', 'SGD'];
+  @override
+  void initState() {
+    super.initState();
+    _showingSplash = !widget.skipSplashIntro;
+    if (_showingSplash) {
+      _splashTimer = Timer(const Duration(milliseconds: 180), () {
+        if (mounted && _showingSplash) {
+          setState(() => _showingSplash = false);
+        }
+      });
+    }
+  }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _budgetController.dispose();
+    _splashTimer?.cancel();
+    _pageController.dispose();
     super.dispose();
   }
 
-  Future<void> _submit({bool skipInputs = false}) async {
-    if (_isSaving) return;
-    setState(() => _isSaving = true);
-
+  Future<void> _enterLiveTour() async {
+    if (_isAdvancing) return;
+    setState(() => _isAdvancing = true);
     try {
-      final budgetCents = skipInputs
-          ? 0
-          : MoneyFormatter.parseToMinorUnits(
-              _budgetController.text,
-              _currency,
-            );
-      await ref.read(databaseProvider).completeOnboarding(
-            name: skipInputs ? '' : _nameController.text.trim(),
-            currencyCode: _currency.code,
-            defaultCycle: _selectedCycle,
-            cycleBudgetCents: budgetCents,
-          );
-      ref.read(selectedCycleOverrideProvider.notifier).resetToProfileDefault();
+      await ref.read(databaseProvider).prepareOnboardingProfile();
+      if (!mounted) return;
+      ref.read(onboardingStageProvider.notifier).enterSpotlightTour();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save setup locally: $e')),
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not prepare local setup: $e')),
         );
       }
     } finally {
-      if (mounted) setState(() => _isSaving = false);
+      if (mounted) setState(() => _isAdvancing = false);
+    }
+  }
+
+  void _onNextPressed() {
+    if (_currentPage < _slides.length - 1) {
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _enterLiveTour();
     }
   }
 
@@ -66,283 +127,220 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final theme = Theme.of(context);
     final colors = context.keeprColors;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: KeeprSpacing.xl,
-                vertical: KeeprSpacing.xl,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const KeeprLogo(size: 36),
-                            const SizedBox(width: KeeprSpacing.xs),
-                            Flexible(
-                              child: Text(
-                                'keepr',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.headlineMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -1.0,
-                                  color: theme.colorScheme.primary,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 150),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: _showingSplash
+          ? GestureDetector(
+              key: const ValueKey('onboarding_splash'),
+              onTap: () {
+                _splashTimer?.cancel();
+                setState(() => _showingSplash = false);
+              },
+              child: const KeeprSplashScreen(),
+            )
+          : Scaffold(
+              key: const ValueKey('onboarding_carousel'),
+              body: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        KeeprSpacing.xl,
+                        KeeprSpacing.md,
+                        KeeprSpacing.xl,
+                        KeeprSpacing.xl,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Top header: keepr. mark + top-right "Skip"
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const KeeprLogo(size: 32),
+                                    const SizedBox(width: KeeprSpacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        'keepr.',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.8,
+                                              color: theme.colorScheme.primary,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
+                              TextButton(
+                                key: const Key('onboarding_carousel_skip'),
+                                onPressed: _isAdvancing ? null : _enterLiveTour,
+                                child: const Text('Skip'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: KeeprSpacing.lg),
+
+                          // 4-slide Value Carousel
+                          Expanded(
+                            child: PageView.builder(
+                              controller: _pageController,
+                              itemCount: _slides.length,
+                              onPageChanged: (index) {
+                                setState(() => _currentPage = index);
+                              },
+                              itemBuilder: (context, index) {
+                                final slide = _slides[index];
+                                return _CarouselSlideView(slide: slide);
+                              },
                             ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: KeeprSpacing.xs),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: KeeprSpacing.sm,
-                          vertical: KeeprSpacing.xxs + 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.positiveContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.offline_pin_rounded,
-                              size: 16,
-                              color: colors.positive,
+                          ),
+                          const SizedBox(height: KeeprSpacing.lg),
+
+                          // Page indicator dots
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (var i = 0; i < _slides.length; i++)
+                                AnimatedContainer(
+                                  duration: const Duration(milliseconds: 200),
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: KeeprSpacing.xxs,
+                                  ),
+                                  width: i == _currentPage ? 24 : 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: i == _currentPage
+                                        ? theme.colorScheme.primary
+                                        : colors.borderSubtle,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: KeeprSpacing.xl),
+
+                          // Primary bottom CTA: Next -> Get started
+                          FilledButton(
+                            key: const Key('onboarding_carousel_next'),
+                            onPressed: _isAdvancing ? null : _onNextPressed,
+                            child: Text(
+                              _currentPage == _slides.length - 1
+                                  ? 'Get started'
+                                  : 'Next',
                             ),
-                            const SizedBox(width: KeeprSpacing.xxs),
-                            Text(
-                              '100% On-Device',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.positive,
-                                fontWeight: FontWeight.w600,
+                          ),
+                          const SizedBox(height: KeeprSpacing.sm),
+                          Center(
+                            child: Text(
+                              'by twive.',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.textMuted,
+                                letterSpacing: 0.3,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: KeeprSpacing.xl),
-                  Text(
-                    'Keep room for what matters.',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                      height: 1.2,
                     ),
                   ),
-                  const SizedBox(height: KeeprSpacing.xs),
-                  Text(
-                    'No accounts, no bank links, no guilt. Everything stays privately on your phone.',
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: colors.textMuted,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xxl),
-
-                  // 1. Name (optional)
-                  Text(
-                    'What should we call you?',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xs),
-                  TextField(
-                    controller: _nameController,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: 'Your first name (optional)',
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xl),
-
-                  // 2. Currency
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Currency',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          final picked = await showCurrencyPickerSheet(
-                            context,
-                            selectedCode: _currency.code,
-                          );
-                          if (picked != null && mounted) {
-                            setState(() {
-                              _currency = picked;
-                              if (!picked.supportsDecimals) {
-                                _budgetController.text = _budgetController.text
-                                    .split('.')
-                                    .first;
-                              }
-                            });
-                          }
-                        },
-                        child: Text('More (${CurrencyCatalog.supported.length})'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: KeeprSpacing.xxs),
-                  Wrap(
-                    spacing: KeeprSpacing.xs,
-                    runSpacing: KeeprSpacing.xs,
-                    children: [
-                      for (final code in _featuredCodes)
-                        _CurrencyChip(
-                          currency: CurrencyCatalog.byCode(code),
-                          selected: _currency.code == code,
-                          onSelected: (picked) {
-                            setState(() {
-                              _currency = picked;
-                              if (!picked.supportsDecimals) {
-                                _budgetController.text = _budgetController.text
-                                    .split('.')
-                                    .first;
-                              }
-                            });
-                          },
-                        ),
-                      if (!_featuredCodes.contains(_currency.code))
-                        _CurrencyChip(
-                          currency: _currency,
-                          selected: true,
-                          onSelected: (_) {},
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: KeeprSpacing.xl),
-
-                  // 3. Default Budget Cycle
-                  Text(
-                    'Default rhythm',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xs),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<BudgetCycle>(
-                      segments: const [
-                        ButtonSegment(
-                          value: BudgetCycle.daily,
-                          label: Text('Daily'),
-                        ),
-                        ButtonSegment(
-                          value: BudgetCycle.weekly,
-                          label: Text('Weekly'),
-                        ),
-                        ButtonSegment(
-                          value: BudgetCycle.monthly,
-                          label: Text('Monthly'),
-                        ),
-                      ],
-                      selected: {_selectedCycle},
-                      onSelectionChanged: (selection) {
-                        setState(() => _selectedCycle = selection.first);
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xl),
-
-                  // 4. Optional starting cycle budget
-                  Text(
-                    '${_selectedCycle.label} budget (optional)',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xs),
-                  TextField(
-                    controller: _budgetController,
-                    keyboardType: TextInputType.numberWithOptions(
-                      decimal: _currency.supportsDecimals,
-                    ),
-                    inputFormatters: [
-                      ThousandsAmountInputFormatter(
-                        allowDecimal: _currency.supportsDecimals,
-                      ),
-                    ],
-                    decoration: InputDecoration(
-                      prefixText: '${_currency.symbol} ',
-                      hintText: _currency.supportsDecimals ? '0.00' : '0',
-                      helperText:
-                          'You can adjust this or set category limits anytime.',
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.xxl),
-
-                  // Primary CTA
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _isSaving ? null : () => _submit(),
-                      child: _isSaving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Start keeping'),
-                    ),
-                  ),
-                  const SizedBox(height: KeeprSpacing.sm),
-                  SizedBox(
-                    width: double.infinity,
-                    child: TextButton(
-                      onPressed: _isSaving
-                          ? null
-                          : () => _submit(skipInputs: true),
-                      child: const Text('Continue offline without setup'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
 
-class _CurrencyChip extends StatelessWidget {
-  const _CurrencyChip({
-    required this.currency,
-    required this.selected,
-    required this.onSelected,
-  });
+class _CarouselSlideView extends StatelessWidget {
+  const _CarouselSlideView({required this.slide});
 
-  final CurrencyInfo currency;
-  final bool selected;
-  final ValueChanged<CurrencyInfo> onSelected;
+  final _ValueSlide slide;
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text('${currency.symbol} ${currency.code}'),
-      selected: selected,
-      onSelected: (_) => onSelected(currency),
+    final theme = Theme.of(context);
+    final colors = context.keeprColors;
+
+    return Center(
+      child: SingleChildScrollView(
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(KeeprSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: colors.positiveContainer,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(
+                        slide.icon,
+                        size: 28,
+                        color: colors.positive,
+                      ),
+                    ),
+                    const SizedBox(width: KeeprSpacing.sm),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: KeeprSpacing.sm,
+                          vertical: KeeprSpacing.xxs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          slide.badge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: KeeprSpacing.xl),
+                Text(
+                  slide.title,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(height: KeeprSpacing.sm),
+                Text(
+                  slide.description,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: colors.textMuted,
+                    height: 1.45,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

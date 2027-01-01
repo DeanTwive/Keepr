@@ -34,20 +34,42 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Starts on offline onboarding with zero sign-in walls.
-      expect(find.text('100% On-Device'), findsOneWidget);
-      expect(find.text('Start keeping'), findsOneWidget);
+      // 1. Starts on Stage 1 (4-slide carousel) -> Stage 2 (Spotlight Tour) ->
+      //    Stage 3 (Name + Budget prompt) -> Stage 4 (Live-preview First Budget).
+      expect(find.text('Know your real daily safe-to-spend.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('onboarding_carousel_skip')));
+      await tester.pumpAndSettle();
 
+      // Stage 2: Live spotlight tour overlaid on real Home screen.
+      expect(find.byKey(const Key('spotlight_tooltip_card')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('spotlight_skip_button')));
+      await tester.pumpAndSettle();
+
+      // Stage 3a: "What should we call you?"
+      expect(find.text('What should we call you?'), findsOneWidget);
       await tester.enterText(
-        find.byType(TextField).first,
+        find.byKey(const Key('onboarding_name_input')),
         'Maya',
       );
+      await tester.tap(find.byKey(const Key('onboarding_save_name_button')));
+      await tester.pumpAndSettle();
+
+      // Stage 3b: "Set your first budget" -> "Set my budget"
+      expect(find.text('Set your first budget'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('onboarding_set_budget_cta')));
+      await tester.pumpAndSettle();
+
+      // Stage 4: Live-preview first budget setup -> enter 10,000 -> Save
       await tester.enterText(
-        find.byType(TextField).last,
+        find.byKey(const Key('onboarding_budget_amount_input')),
         '10000',
       );
-      await tester.ensureVisible(find.text('Start keeping'));
-      await tester.tap(find.text('Start keeping'));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('onboarding_budget_live_preview')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('onboarding_save_budget_button')));
       await tester.pumpAndSettle();
 
       // 2. Arrives on Home Dashboard with crystal-clear remaining budget & Spending Calendar.

@@ -6,6 +6,7 @@ import 'core/theme/keepr_theme.dart';
 import 'core/widgets/keepr_splash_screen.dart';
 import 'core/widgets/keepr_widgets.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
+import 'features/onboarding/providers/onboarding_flow_provider.dart';
 import 'features/shell/app_shell.dart';
 
 /// Root keepr MaterialApp wired to local SQLite profile state.
@@ -34,6 +35,7 @@ class _RootGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileStreamProvider);
+    final onboardingStage = ref.watch(onboardingStageProvider);
 
     final Widget child = profileAsync.when(
       loading: () => const KeeprSplashScreen(key: ValueKey('splash')),
@@ -53,7 +55,10 @@ class _RootGate extends ConsumerWidget {
         ),
       ),
       data: (profile) {
-        if (profile == null || !profile.onboardingCompleted) {
+        final hasCompleted = profile != null && profile.onboardingCompleted;
+        if (!hasCompleted &&
+            (onboardingStage == OnboardingStage.idle ||
+                onboardingStage == OnboardingStage.carousel)) {
           return const OnboardingScreen(key: ValueKey('onboarding'));
         }
         return const AppShell(key: ValueKey('app_shell'));
@@ -61,9 +66,9 @@ class _RootGate extends ConsumerWidget {
     );
 
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 220),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
+      duration: const Duration(milliseconds: 140),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
       child: child,
     );
   }

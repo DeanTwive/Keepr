@@ -10,6 +10,7 @@ import '../../../core/theme/category_catalog.dart';
 import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/jar_photo_storage.dart';
 import '../../../core/widgets/keepr_widgets.dart';
+import '../../onboarding/providers/onboarding_flow_provider.dart';
 import 'income_schedule_sheet.dart';
 
 /// 100% offline settings, preferences, and local JSON backup screen (no sign-in).
@@ -326,6 +327,24 @@ class SettingsScreen extends ConsumerWidget {
                   title: const Text('Restore from a backup'),
                   subtitle: const Text('Paste a previously saved backup copy'),
                   onTap: () => _importBackup(context, ref),
+                ),
+                Divider(height: 1, color: colors.borderSubtle),
+                ListTile(
+                  key: const Key('settings_replay_onboarding'),
+                  leading: const Icon(Icons.replay_rounded),
+                  title: const Text('Replay onboarding tour'),
+                  subtitle: const Text(
+                    'Walk through the welcome carousel, tour, and first-budget setup',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    await ref
+                        .read(databaseProvider)
+                        .resetOnboardingForReplay();
+                    ref
+                        .read(onboardingStageProvider.notifier)
+                        .startCarousel();
+                  },
                 ),
                 Divider(height: 1, color: colors.borderSubtle),
                 ListTile(

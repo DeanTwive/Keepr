@@ -21,13 +21,22 @@ void registerKeeprE2eFlows() {
           await harness.pumpApp(tester);
 
           // -----------------------------------------------------------------
-          // 1. Offline Guest Onboarding & Empty States (Zero sign-in walls)
+          // 1. Offline 4-Stage Progressive Onboarding (Skippable Guest Path)
           // -----------------------------------------------------------------
-          expect(find.text('100% On-Device'), findsOneWidget);
-          await scrollAndTap(
-            tester,
-            find.text('Continue offline without setup'),
+          expect(
+            find.text('Know your real daily safe-to-spend.'),
+            findsOneWidget,
           );
+          await tester.tap(find.byKey(const Key('onboarding_carousel_skip')));
+          await tester.pumpAndSettle();
+
+          // Skip Spotlight Tour -> Skip Name -> Maybe later on First Budget.
+          await tester.tap(find.byKey(const Key('spotlight_skip_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('onboarding_skip_name_button')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('onboarding_maybe_later_cta')));
+          await tester.pumpAndSettle();
 
           final homeScrollable = find
               .descendant(
