@@ -1,24 +1,14 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Calm, offline-first personal budgeting app.">
+  <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -31,16 +21,130 @@
 
   <title>keepr</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      --bg: #F7F6F2;
+      --glow: rgba(45, 106, 79, 0.11);
+      --shadow: rgba(45, 106, 79, 0.20);
+      --ink: #171918;
+      --muted: #56605A;
+      --accent: #2D6A4F;
+      --track: #E3E1D8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121614;
+        --glow: rgba(116, 198, 157, 0.16);
+        --shadow: rgba(116, 198, 157, 0.22);
+        --ink: #F2F5F3;
+        --muted: #A6B4AC;
+        --accent: #74C69D;
+        --track: #2F3A35;
+      }
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #keepr-splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 32px 24px;
+      background: radial-gradient(circle at 50% 42%, var(--glow) 0%, var(--bg) 65%);
+      transition: opacity 240ms ease-out;
+      z-index: 9999;
+    }
+    #keepr-splash.fade-out {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .splash-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      animation: splashIn 300ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .splash-logo {
+      width: 88px;
+      height: 88px;
+      border-radius: 24px;
+      box-shadow: 0 12px 32px var(--shadow);
+      object-fit: cover;
+    }
+    .splash-title {
+      margin: 20px 0 6px;
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -1.1px;
+      color: var(--ink);
+      line-height: 1.05;
+    }
+    .splash-tagline {
+      margin: 0 0 24px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .splash-bar {
+      width: 72px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--track);
+      overflow: hidden;
+      position: relative;
+    }
+    .splash-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      border-radius: 999px;
+      background: var(--accent);
+      animation: slideBar 1.15s ease-in-out infinite;
+    }
+    .splash-footer {
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: 0.2px;
+    }
+    @keyframes splashIn {
+      from { opacity: 0; transform: scale(0.94); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    @keyframes slideBar {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(250%); }
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="keepr-splash" aria-label="Loading keepr">
+    <div></div>
+    <div class="splash-center">
+      <img class="splash-logo" src="icons/Icon-192.png" alt="keepr logo" />
+      <div class="splash-title">keepr</div>
+      <div class="splash-tagline">Keep room. Keep the rest.</div>
+      <div class="splash-bar"></div>
+    </div>
+    <div class="splash-footer">Private &bull; Stored on your device</div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var splash = document.getElementById('keepr-splash');
+      if (!splash) return;
+      splash.classList.add('fade-out');
+      setTimeout(function () { splash.remove(); }, 260);
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

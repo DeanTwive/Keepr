@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/providers/app_providers.dart';
 import 'core/theme/keepr_theme.dart';
+import 'core/widgets/keepr_splash_screen.dart';
 import 'core/widgets/keepr_widgets.dart';
 import 'features/onboarding/presentation/onboarding_screen.dart';
 import 'features/shell/app_shell.dart';
@@ -34,24 +35,10 @@ class _RootGate extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileStreamProvider);
 
-    return profileAsync.when(
-      loading: () => const Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              KeeprLogo(size: 64),
-              SizedBox(height: KeeprSpacing.md),
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final Widget child = profileAsync.when(
+      loading: () => const KeeprSplashScreen(key: ValueKey('splash')),
       error: (err, _) => Scaffold(
+        key: const ValueKey('storage_error'),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(KeeprSpacing.xl),
@@ -67,10 +54,17 @@ class _RootGate extends ConsumerWidget {
       ),
       data: (profile) {
         if (profile == null || !profile.onboardingCompleted) {
-          return const OnboardingScreen();
+          return const OnboardingScreen(key: ValueKey('onboarding'));
         }
-        return const AppShell();
+        return const AppShell(key: ValueKey('app_shell'));
       },
+    );
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: child,
     );
   }
 }
