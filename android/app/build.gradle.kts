@@ -37,6 +37,17 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    packaging {
+        jniLibs {
+            // Compress native .so libraries in standalone APKs (~9 MB per ABI) while
+            // keeping Play Store App Bundles (.aab) uncompressed for Play delivery.
+            val isBundleBuild = gradle.startParameter.taskNames.any {
+                it.contains("bundle", ignoreCase = true)
+            }
+            useLegacyPackaging = !isBundleBuild
+        }
+    }
 }
 
 flutter {

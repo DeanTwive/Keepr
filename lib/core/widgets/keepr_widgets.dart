@@ -21,7 +21,8 @@ class KeeprLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = borderRadius ?? (size * 0.26);
-    final cachePx = (size * 3).round().clamp(64, 512);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final cachePx = (size * dpr).ceil().clamp(256, 1024);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
@@ -30,8 +31,10 @@ class KeeprLogo extends StatelessWidget {
         width: size,
         height: size,
         cacheWidth: cachePx,
+        cacheHeight: cachePx,
         fit: BoxFit.cover,
-        filterQuality: FilterQuality.medium,
+        filterQuality: FilterQuality.high,
+        isAntiAlias: true,
         semanticLabel: 'keepr logo',
         errorBuilder: (context, _, _) => Container(
           width: size,
