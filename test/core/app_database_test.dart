@@ -547,4 +547,38 @@ void main() {
       await v5Db.close();
     }
   });
+
+  test('recovers cleanly if onCreate re-runs when indexes already exist', () async {
+    final interruptedDb = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) {
+          // Simulate an interrupted first launch where tables & indexes were
+          // written before PRAGMA user_version was committed (user_version=0).
+          raw.execute('''
+            CREATE TABLE transactions (
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              category_id INTEGER NOT NULL,
+              amount_cents INTEGER NOT NULL,
+              entry_type TEXT NOT NULL DEFAULT 'expense',
+              note TEXT NOT NULL DEFAULT '',
+              occurred_at INTEGER NOT NULL,
+              recurrence_kind TEXT NOT NULL DEFAULT 'none',
+              plan_id INTEGER NULL,
+              installment_index INTEGER NULL,
+              installment_total INTEGER NULL,
+              created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s', CURRENT_TIMESTAMP) AS INTEGER))
+            );
+            CREATE INDEX idx_transactions_occurred_at ON transactions (occurred_at);
+            PRAGMA user_version = 0;
+          ''');
+        },
+      ),
+    );
+    try {
+      final cats = await interruptedDb.watchActiveCategories().first;
+      expect(cats.length, greaterThanOrEqualTo(8));
+    } finally {
+      await interruptedDb.close();
+    }
+  });
 }

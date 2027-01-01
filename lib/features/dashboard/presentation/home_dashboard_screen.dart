@@ -14,6 +14,7 @@ import '../../budgets/presentation/budgets_screen.dart';
 import '../../budgets/presentation/overall_budget_dialog.dart';
 import '../../budgets/presentation/rebalance_sheet.dart';
 import '../../transactions/presentation/quick_add_sheet.dart';
+import '../../transactions/presentation/voice_quick_bar.dart';
 import '../providers/dashboard_providers.dart';
 import 'budget_check_sheet.dart';
 import 'spending_calendar_card.dart';
@@ -152,6 +153,17 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                       .read(selectedCycleOverrideProvider.notifier)
                       .select(selection.first);
                 },
+              ),
+              const SizedBox(height: KeeprSpacing.sm),
+
+              // AI-style voice + conversational text bar for instant logging
+              VoiceQuickBar(
+                mode: VoiceQuickBarMode.standalone,
+                onOpenManualQuickAdd: () => showQuickAddSheet(context),
+                onOpenDetailsWithParsed: (parsed) => showQuickAddSheet(
+                  context,
+                  initialParsedEntry: parsed,
+                ),
               ),
               const SizedBox(height: KeeprSpacing.md),
 

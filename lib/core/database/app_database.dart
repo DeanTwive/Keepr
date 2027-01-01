@@ -272,7 +272,15 @@ class AppDatabase extends _$AppDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
-      await m.createAll();
+      for (final entity in allSchemaEntities) {
+        if (entity is Index) {
+          await _createIndexIfNotExists(entity);
+        } else if (entity is TableInfo) {
+          await m.createTable(entity);
+        } else {
+          await m.create(entity);
+        }
+      }
       await seedDefaultCategoriesIfEmpty();
     },
     onUpgrade: (m, from, to) async {
@@ -300,7 +308,7 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(transactions, transactions.planId);
         await m.addColumn(transactions, transactions.installmentIndex);
         await m.addColumn(transactions, transactions.installmentTotal);
-        await m.createIndex(idxTransactionsPlanId);
+        await _createIndexIfNotExists(idxTransactionsPlanId);
 
         // Backfill highestMilestoneCelebrated for pre-existing jars so they
         // never spuriously re-celebrate already-passed milestones.
@@ -374,6 +382,22 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Executes `CREATE [UNIQUE] INDEX IF NOT EXISTS` so an interrupted
+  /// first-launch (e.g. web IndexedDB restart or OS kill before `user_version`
+  /// is persisted) recovers cleanly instead of failing with `index already exists`.
+  Future<void> _createIndexIfNotExists(Index index) async {
+    final rawSql = index.createStatementsByDialect[SqlDialect.sqlite];
+    if (rawSql == null || rawSql.isEmpty) return;
+    final sql = rawSql.replaceFirstMapped(
+      RegExp(
+        r'^CREATE\s+(UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?',
+        caseSensitive: false,
+      ),
+      (m) => 'CREATE ${m.group(1) ?? ''}INDEX IF NOT EXISTS ',
+    );
+    await customStatement(sql);
+  }
 
   // ---------------------------------------------------------------------------
   // Default Seeding (100% Offline)

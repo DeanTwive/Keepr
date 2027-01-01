@@ -28,6 +28,10 @@
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Keepr uses your photo library only when you choose a cover photo for a Keep Jar. Photos stay privately on your device.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Keepr uses your microphone only when you tap voice entry to log expenses, income, or savings on your device.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Keepr uses on-device speech recognition to turn your spoken expenses, income, or savings into entries.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

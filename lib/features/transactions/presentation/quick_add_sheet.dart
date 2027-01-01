@@ -14,9 +14,11 @@ import '../../../core/theme/keepr_theme.dart';
 import '../../../core/utils/bill_date_logic.dart';
 import '../../../core/utils/cycle_calculator.dart';
 import '../../../core/utils/installment_calculator.dart';
+import '../../../core/utils/voice_entry_parser.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../jars/presentation/jar_dialogs.dart';
 import '../../jars/presentation/milestone_celebration_dialog.dart';
+import 'voice_quick_bar.dart';
 
 /// Modes available in the Quick Add sheet's 3-way toggle.
 enum QuickAddMode { expense, income, save }
@@ -33,6 +35,7 @@ Future<void> showQuickAddSheet(
   TransactionWithCategory? existing,
   DateTime? initialDate,
   QuickAddMode initialMode = QuickAddMode.expense,
+  ParsedVoiceEntry? initialParsedEntry,
 }) async {
   final jarResult = await showModalBottomSheet<JarDepositResult>(
     context: context,
@@ -42,6 +45,7 @@ Future<void> showQuickAddSheet(
       existing: existing,
       initialDate: initialDate,
       initialMode: initialMode,
+      initialParsedEntry: initialParsedEntry,
     ),
   );
   if (jarResult == null || !context.mounted) return;
@@ -76,11 +80,13 @@ class QuickAddSheet extends ConsumerStatefulWidget {
     this.existing,
     this.initialDate,
     this.initialMode = QuickAddMode.expense,
+    this.initialParsedEntry,
   });
 
   final TransactionWithCategory? existing;
   final DateTime? initialDate;
   final QuickAddMode initialMode;
+  final ParsedVoiceEntry? initialParsedEntry;
 
   @override
   ConsumerState<QuickAddSheet> createState() => _QuickAddSheetState();
@@ -112,6 +118,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
   int? _selectedCategoryId;
   int? _selectedJarId;
   bool _userManuallyPicked = false;
+  bool _userManuallyPickedMode = false;
   bool _autoRecalled = false;
   late DateTime _occurredAt;
   bool _isSaving = false;
@@ -139,6 +146,25 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
       _userManuallyPicked = true;
       _noteController.text = existing.transaction.note;
       _occurredAt = existing.transaction.occurredAt;
+    } else if (widget.initialParsedEntry != null) {
+      final parsed = widget.initialParsedEntry!;
+      final currency = ref.read(currencyProvider);
+      _mode = switch (parsed.kind) {
+        ParsedEntryKind.expense => QuickAddMode.expense,
+        ParsedEntryKind.income => QuickAddMode.income,
+        ParsedEntryKind.save => QuickAddMode.save,
+      };
+      if (parsed.amountCents > 0) {
+        _amountController.text = MoneyFormatter.toEditableString(
+          parsed.amountCents,
+          currency,
+        );
+      }
+      _selectedCategoryId = parsed.matchedCategoryId;
+      _selectedJarId = parsed.matchedJarId;
+      _userManuallyPicked = parsed.matchedCategoryId != null;
+      _noteController.text = parsed.note;
+      _occurredAt = parsed.occurredAt;
     } else {
       _mode = widget.initialMode;
       final now = DateTime.now();
@@ -216,6 +242,52 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
     if (diff == 1) return 'Yesterday';
     if (diff == -1) return 'Tomorrow';
     return _dateLabel.format(selectedDay);
+  }
+
+  void _applyVoiceParsedEntry(ParsedVoiceEntry entry) {
+    // Don't overwrite the form with misheard speech that has no amount.
+    if (!entry.hasAmount) return;
+
+    final currency = ref.read(currencyProvider);
+    setState(() {
+      final parsedMode = switch (entry.kind) {
+        ParsedEntryKind.expense => QuickAddMode.expense,
+        ParsedEntryKind.income => QuickAddMode.income,
+        ParsedEntryKind.save => QuickAddMode.save,
+      };
+      // Respect a manually toggled mode unless the user explicitly spoke a
+      // command word ("Expense…", "Income…", "Save…") or strong cue.
+      if (entry.matchedCommandPrefix ||
+          entry.kind != ParsedEntryKind.expense ||
+          !_userManuallyPickedMode) {
+        _mode = parsedMode;
+      }
+
+      final formatted = MoneyFormatter.toEditableString(
+        entry.amountCents,
+        currency,
+      );
+      _amountController.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
+
+      // Only override category when the user actually named one, OR when the
+      // user hasn't manually picked a category yet (defaulting to "Other").
+      if (entry.matchedCategoryId != null &&
+          (entry.matchedExplicitCategory || !_userManuallyPicked)) {
+        _selectedCategoryId = entry.matchedCategoryId;
+      }
+      if (entry.matchedJarId != null) {
+        _selectedJarId = entry.matchedJarId;
+      }
+      if (entry.note.isNotEmpty) {
+        _noteController.text = entry.note;
+      }
+      if (entry.matchedExplicitDate) {
+        _occurredAt = entry.occurredAt;
+      }
+    });
   }
 
   Future<void> _save(
@@ -550,6 +622,14 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               ),
               const SizedBox(height: KeeprSpacing.sm),
 
+              if (!_isEditing) ...[
+                VoiceQuickBar(
+                  mode: VoiceQuickBarMode.embedded,
+                  onParsedUpdated: _applyVoiceParsedEntry,
+                ),
+                const SizedBox(height: KeeprSpacing.sm),
+              ],
+
               // 3-way toggle: Expense | Income | Save
               SegmentedButton<QuickAddMode>(
                 showSelectedIcon: false,
@@ -571,7 +651,10 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
                 selected: {_mode},
                 onSelectionChanged: (s) {
                   HapticFeedback.selectionClick();
-                  setState(() => _mode = s.first);
+                  setState(() {
+                    _mode = s.first;
+                    _userManuallyPickedMode = true;
+                  });
                 },
               ),
               const SizedBox(height: KeeprSpacing.md),
@@ -579,7 +662,7 @@ class _QuickAddSheetState extends ConsumerState<QuickAddSheet> {
               // Native-keyboard amount TextField with live thousands commas
               TextField(
                 controller: _amountController,
-                autofocus: true,
+                autofocus: widget.initialParsedEntry == null,
                 onChanged: (_) => setState(() {}),
                 keyboardType: TextInputType.numberWithOptions(
                   decimal: currency.supportsDecimals,

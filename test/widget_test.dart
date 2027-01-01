@@ -91,9 +91,10 @@ void main() {
       expect(find.text('−₱1,500'), findsOneWidget);
 
       // 5. Segmented cycle toggle switches smoothly to Daily (₱1,500 exceeds ~₱323 daily budget).
-      await tester.drag(
-        find.byType(Scrollable).first,
-        const Offset(0, 800),
+      await tester.scrollUntilVisible(
+        find.text('Daily'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Daily'));
