@@ -1,7 +1,7 @@
 name: keepr
 description: "Calm, offline-first personal budgeting app."
 publish_to: 'none'
-version: 0.6.0+6
+version: 0.7.1+8
 
 environment:
   sdk: ^3.11.5

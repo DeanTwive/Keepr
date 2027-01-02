@@ -16,3 +16,7 @@
 - **Spacing & Theming**: Strictly follow the 4pt/8pt spacing grid and consume semantic theme tokens (`Theme.of(context).colorScheme` and custom theme extensions). Never hardcode raw hex colors inside feature widgets.
 - **Dependency Hygiene**: Never add new packages to `pubspec.yaml` without asking first.
 - **Quality Gate**: Run static analysis (`flutter analyze`) and unit/widget tests (`flutter test`) after every change.
+
+## Versioning & Release Builds
+- **Always Version Every Build**: Before running any `flutter build apk` or `flutter build appbundle`, bump the SemVer + build number (`major.minor.patch+build`) in lockstep across `pubspec.yaml`, `lib/core/config/app_version.dart`, and `CHANGELOG.md` (enforced by `test/core/app_version_test.dart`).
+- **Versioned Single APK Output**: For direct phone test builds (`--target-platform android-arm64`), keep only the single versioned APK in `build/app/outputs/flutter-apk/` named `keepr-v<version>+<build>.apk` (e.g., `keepr-v0.7.0+7.apk`), and verify `lib/arm64-v8a/libsqlite3.so` is bundled inside.

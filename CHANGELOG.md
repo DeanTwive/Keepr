@@ -4,6 +4,26 @@ All notable changes to **keepr** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH+BUILD`).
 
+## [0.7.1+8] - 2027-01-02
+
+### Changed
+- **Release Build & Versioning Enforcement**: Standardized automated lockstep version bumps (`pubspec.yaml`, `AppVersion`, `CHANGELOG.md`) and versioned single-APK release outputs (`keepr-v<version>+<build>.apk`).
+
+## [0.7.0+7] - 2027-01-02
+
+### Added
+- **4-Stage Progressive Onboarding (`keepr.` / `by twive.`)**: Minimalist branded splash transitioning into a skippable 4-slide value carousel, live `GlobalKey` + `OverlayEntry` spotlight tour on the real Home screen, sequential skippable Name and First Budget sheets, live-preview budget setup, returning-user bypass, and **Replay onboarding tour** in Settings.
+- **Flexible Budget Schedules (`Daily | Weekly | Monthly | Custom`)**: Multi-weekday allowances (e.g., student `Mon, Tue & Fri`) and multi-date custom monthly cycles (e.g., `15 & 30` or `5, 15 & 25`) with live period preview and automatic Home Safe-to-Spend syncing.
+- **Offline Voice & Conversational Text Entry**: AI-style prompt bar on Home and unified inside Quick Add with on-device speech recognition (`speech_to_text`), Alexa-style leading commands (`"Expense…"`, `"Income…"`, `"Save…"`), neutral `Other` fallback category, and automatic no-number error recovery (`Try again`).
+- **Official Minimalist Logo & Platform Icons**: Full-resolution `1024×1024` brand mark bundled in-app, Android adaptive launcher icons, iOS/Web icons, and density-matched light/dark squircle splash screens.
+
+### Fixed
+- **Idempotent SQLite Index Creation**: Switched Drift `onCreate`/`onUpgrade` index creation to `CREATE INDEX IF NOT EXISTS` so interrupted startups recover cleanly without `index already exists` errors.
+- **Fast Non-Blocking Web SQLite & Zero-Jank Splash**: Switched Web Drift executor to dedicated per-tab IndexedDB (`unsafeIndexedDb`) and removed expensive startup blur/scale jank on `KeeprSplashScreen`.
+
+### Changed
+- **Compact Release APK Packaging**: Enabled native-library zip compression for standalone APKs (cutting APK size by >80%) while keeping Play Store `.aab` bundles uncompressed as recommended.
+
 ## [0.6.0+6] - 2026-12-30
 
 ### Fixed
